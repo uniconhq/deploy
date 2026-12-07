@@ -1,4 +1,5 @@
-# What judgekit/compare@v1's compare program reports: score 1 for an output
-# that matches, with verdict 0 for one it takes and 1 for one it does not.
-reports:
+# What judgekit/compare@v1's compare program writes in its outbox: its
+# verdict, accepted or wrong_answer, and score 1 for an output that matches.
+values:
+  verdict: {type: outcome, outcomes: {accepted: green, wrong_answer: red}}
   score: {better: higher, at_least: 0, at_most: 1}

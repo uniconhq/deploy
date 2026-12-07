@@ -1,7 +1,6 @@
-import sys
 from collections import deque
 
-data = sys.stdin.read().split()
+data = open("/data/input").read().split()
 rows, cols = int(data[0]), int(data[1])
 grid = data[2 : 2 + rows]
 seen = [[False] * cols for _ in range(rows)]

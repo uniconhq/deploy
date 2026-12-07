@@ -30,9 +30,13 @@ scoring:
       values: [points]
       outputs: [log, compiled]
       runs:
-        - {of: sample, fields: [input, verdict, passed, score, time_ms, label, message]}
+        - {of: sample, fields: [input, verdict, ended, score, time_ms]}
     after_deadline:
       values: [solved]
       runs:
-        - {of: all, fields: [input, verdict, passed, score, time_ms, label, message]}
+        - {of: all, fields: [input, verdict, ended, score, time_ms]}
+checks:
+  # The checker's numpy is the workflow's own, so an entrant can't import it.
+  - submit: {code: checks/no-numpy.py, language: python}
+    expect: {points: 100}
 submissions: {rate: {count: 10, per: 60}}

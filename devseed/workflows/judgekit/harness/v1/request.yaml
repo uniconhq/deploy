@@ -1,0 +1,37 @@
+# judgekit/harness@v1: the task's harness, which holds main, compiled with
+# an entrant's code that holds only a function, and run on one input; the
+# harness calls the function and writes the values program.yaml beside
+# this file declares.
+description: >-
+  Grades one test with the task's own harness. The entrant writes a
+  function, not a whole program; the harness holds main, reads the test's
+  input, calls the function and scores what it returns from 0 to 1. The
+  two are compiled together and run under the task's limits.
+inputs:
+  code: {type: folder, title: Solution, help: "The entrant's code, without main."}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  harness: {type: folder, title: Harness, help: The task's code that holds main and calls the entrant's.}
+  entry: {type: text, title: Harness's start, help: The harness's file that holds main.}
+  input: {type: file, title: Test input, help: What the harness reads at /data/input.}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: run
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.harness }}", "${{ inputs.code }}"]
+      entry: ${{ inputs.entry }}
+      language: ${{ inputs.language }}
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+
+outputs:
+  verdict: {from: "${{ steps.run.verdict }}", title: Verdict}
+  score: {from: "${{ steps.run.score }}", title: Score}
+  ended: {from: "${{ steps.run.ended }}", title: How it ended}
+  time_ms: {from: "${{ steps.run.time_ms }}", title: Run time, unit: ms}
+  log: {from: "${{ steps.run.log }}", title: Compile log}

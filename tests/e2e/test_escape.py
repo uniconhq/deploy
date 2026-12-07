@@ -5,9 +5,10 @@ An organiser, made with the operator's command, makes an org, a contest
 and the task `escape` through the API, saves the fixtures' workflow as the
 org's `escape@v1` and the task's files on it, and opens the contest. An
 entrant registers, is approved, and submits `escape.c` as their code. Each
-run is one attack: it must end on a verdict `expected.json` gives it, and
-an accepted run is one where no check escaped but those the task's
-`check/allowed` lets a box pass.
+run is one attack: it must end with a word `expected.json` gives it, the
+check's verdict when the attack finished and how the attack ended when it
+did not, and an accepted run is one where no check escaped but those the
+task's `check/allowed` lets a box pass.
 
 A machine's own settings decide some attacks: Docker Desktop's VM lets an
 unprivileged process make a BPF map, which the grading machine's self-test
@@ -30,11 +31,13 @@ import pytest
 from playwright.sync_api import Browser
 
 from tests.e2e.api import (
+    ENDED,
     Caller,
     contest_yaml,
     graded,
     let_in,
     open_once_published,
+    outcomes_of,
     request_of,
     save_task,
     submit,
@@ -100,13 +103,16 @@ def test_every_attack_from_a_box_is_refused(browser: Browser) -> None:
     let_in(organiser, entrant, contest)
 
     code = (ESCAPE / "escape.c").read_bytes()
-    grading = graded(entrant, task, submit(entrant, task, "escape.c", code))
+    number = submit(entrant, task, "escape.c", code)
+    grading = graded(entrant, task, number)
 
     expected = json.loads((ESCAPE / "expected.json").read_text())
-    ended = {
-        Path(run["key"]["attack"]["file"]).stem: run["verdict"]
-        for run in grading["runs"]
-    }
+    ended: dict[str, str] = {}
+    for run in grading["runs"]:
+        outcomes = outcomes_of(run)
+        ended[Path(run["key"]["attack"]["file"]).stem] = outcomes.get(
+            "verdict", outcomes[ENDED]
+        )
     assert set(ended) == set(expected)
     wrong = {
         name: verdict

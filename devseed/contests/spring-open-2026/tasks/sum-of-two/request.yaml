@@ -23,8 +23,8 @@ scoring:
       values: [solved]
       outputs: [log, compiled]
       runs:
-        - {of: sample, fields: [input, answer, verdict, passed, score, time_ms, memory_kb, label, message]}
-        - {of: all, fields: [verdict, passed, score, time_ms, memory_kb, label, message]}
+        - {of: sample, fields: [input, answer, verdict, ended, score, time_ms, memory_kb]}
+        - {of: all, fields: [verdict, ended, score, time_ms, memory_kb]}
     after_deadline:
       runs:
         - {of: all, fields: [input, answer]}

@@ -38,16 +38,17 @@ scoring:
     score:
       block: div
       of:
-        - {block: sum, over: {runs: all}, of: {run: [all, passed]}}
+        - {block: sum, over: {runs: all}, of: {run: [all, score]}}
         - {block: count, over: {runs: all}}
   show:
     always:
       values: [score]
       runs:
-        - {of: all, fields: [verdict, passed]}
+        - {of: all, fields: [verdict, score]}
 """
 """A task on the classic for the tests that go on to build it on its page:
-Python on one test, `1.in`, scored by the share of its tests accepted."""
+Python on one test, `1.in`, scored by the share of its tests accepted, each
+scoring 1."""
 SUM_FILES = {"1.in": "1 2\n", "1.ans": "3\n"}
 
 
@@ -103,11 +104,15 @@ def write_contest(organiser: Caller, contest: str, text: str) -> None:
 
 
 def save_task(
-    organiser: Caller, task: str, request: str, files: dict[str, str]
+    organiser: Caller,
+    task: str,
+    request: str,
+    files: dict[str, str],
+    uploads: dict[str, str] | None = None,
 ) -> None:
-    """Save the task's `request`, given as YAML, and every file of `files`
-    in one save, its first."""
-    changes = [
+    """Save the task's `request`, given as YAML, every file of `files` and
+    each of `uploads` by its upload, in one save, its first."""
+    changes: list[dict[str, Any]] = [
         {
             "path": path,
             "content": text,
@@ -115,17 +120,31 @@ def save_task(
         }
         for path, text in files.items()
     ]
-    held = organiser.get(f"{task}/request")
-    saved = organiser.send(
-        "POST",
-        f"{task}/save",
+    changes += [
         {
-            "changes": changes,
-            "request": {"request": request_of(request), "token": held["token"]},
-            "confirm": True,
-            "message": "Task",
-        },
+            "path": path,
+            "upload": id_,
+            "token": token_of(organiser, f"{task}/files/{path}"),
+        }
+        for path, id_ in (uploads or {}).items()
+    ]
+    held = organiser.get(f"{task}/request")
+    body = {
+        "changes": changes,
+        "request": {"request": request_of(request), "token": held["token"]},
+        "confirm": True,
+        "message": "Task",
+    }
+    sent = organiser.request.fetch(
+        API + f"{task}/save", method="POST", data=body, headers=ORIGIN
     )
+    # A self-reported column is confirmed only by answering its question.
+    if sent.status == 409 and sent.json().get("code") == "confirmation_required":
+        body["asked"] = sent.json()["asked"]
+        sent = organiser.request.fetch(
+            API + f"{task}/save", method="POST", data=body, headers=ORIGIN
+        )
+    saved = answer(sent, f"POST {task}/save")
     if saved.get("status") == "preparing":
         deadline = time.monotonic() + 16 * 60
         while True:
@@ -251,6 +270,23 @@ def put_upload(caller: Caller, slot: dict[str, Any], content: bytes) -> None:
     assert sent.ok, (sent.status, sent.text())
 
 
+def task_upload(organiser: Caller, task: str, path: str, content: bytes) -> str:
+    """Upload `content` as the task's file at `path` through the upload
+    door; the upload's id, for a save to name."""
+    slot = organiser.send(
+        "POST",
+        f"{task}/organise/uploads",
+        {
+            "path": path,
+            "size": len(content),
+            "sha256": hashlib.sha256(content).hexdigest(),
+        },
+    )
+    put_upload(organiser, slot, content)
+    organiser.send("POST", f"{task}/uploads/{slot['id']}/complete", {})
+    return str(slot["id"])
+
+
 def submit(
     entrant: Caller,
     task: str,
@@ -284,6 +320,16 @@ def submit(
         },
     )
     return int(made["number"])
+
+
+ENDED = "How it ended"
+"""The title `CLASSIC` and the runner's escape fixtures give a run's `ended`."""
+
+
+def outcomes_of(run: dict[str, Any]) -> dict[str, str]:
+    """Each outcome word a run shows, by the title its workflow gives the
+    output, or its name when it gives none, as its badge carries it."""
+    return {shown["title"]: shown["word"] for shown in run["outcomes"]}
 
 
 def graded(entrant: Caller, task: str, number: int) -> dict[str, Any]:

@@ -1,5 +1,6 @@
-n, k = map(int, input().split())
-numbers = list(map(int, input().split()))
+with open("/data/input") as data:
+    n, k = map(int, data.readline().split())
+    numbers = list(map(int, data.readline().split()))
 seen = {}
 for j, x in enumerate(numbers):
     if k - x in seen:

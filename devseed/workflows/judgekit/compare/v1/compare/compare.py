@@ -1,28 +1,11 @@
-"""judgekit/compare@v1: does `output` hold the same words as `answer`?"""
+"""judgekit/compare@v1: did the solution print the same words as `answer`?"""
 
-import os
 from pathlib import Path
 
-report = Path(os.environ["UNICON_REPORT"])
-got = Path("output").read_text(errors="replace").split()
-want = Path("answer").read_text(errors="replace").split()
+OUTBOX = Path("/box/out")
 
-
-def verdict(value: int, message: str) -> None:
-    (report / "verdict").write_text(f"{value}\n")
-    (report / "message").write_text(f"{message}\n")
-    if value == 0:
-        (report / "score").write_text("1\n")
-
-
-differs = next(
-    (at for at, (a, b) in enumerate(zip(got, want, strict=False)) if a != b), None
-)
-if differs is not None:
-    verdict(1, f"Word {differs + 1} is not the answer's.")
-elif len(got) < len(want):
-    verdict(1, f"Too few words: {len(got)}, where the answer has {len(want)}.")
-elif len(got) > len(want):
-    verdict(1, f"Too many words: {len(got)}, where the answer has {len(want)}.")
-else:
-    verdict(0, "Matches the answer.")
+got = Path("/data/output/stdout").read_text(errors="replace").split()
+want = Path("/data/answer").read_text(errors="replace").split()
+right = got == want
+(OUTBOX / "verdict").write_text("accepted\n" if right else "wrong_answer\n")
+(OUTBOX / "score").write_text("1\n" if right else "0\n")

@@ -1,0 +1,52 @@
+# riverside/coins, its draft: v1 with the checker's message as an output.
+# One run of a Making Change solution on one amount.
+# The solution is compiled and run here, then the checker beside this file
+# is run on what it printed, given as its answer data/fewest.bin, the fewest
+# coins for every amount up to 1,000,000, so a run needs no answer file.
+# The checker reads that table with numpy, a package of this workflow's
+# own: a task's entrant does not get it.
+description: >-
+  Judges a Making Change solution on one amount. It compiles and runs the
+  solution, then the checker beside this file checks the coins add up
+  and are as few as can be, using data/fewest.bin, the fewest coins for
+  every amount up to 1,000,000. So a run is only an amount, with no
+  answer file.
+environment:
+  python: {packages: [numpy]}
+inputs:
+  code: {type: file, title: Solution}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  input: {type: file, title: Amount, help: What the solution reads at /data/input.}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: solution
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: ${{ inputs.language }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+  - id: check
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.checker/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      cpu_time_limit: 5
+      memory_limit: 256
+      data:
+        input: ${{ inputs.input }}
+        output: ${{ steps.solution.output }}
+        answer: ${{ workflow.data/fewest.bin }}
+
+outputs:
+  verdict: ${{ steps.check.verdict }}
+  score: ${{ steps.check.score }}
+  ended: {from: "${{ steps.solution.ended }}", title: How it ended}
+  message: {from: "${{ steps.check.message }}", title: Message}
+  time_ms: {from: "${{ steps.solution.time_ms }}", title: Run time, unit: ms}
+  log: ${{ steps.solution.log }}

@@ -1,2 +1,2 @@
-reports:
-  guesses: {better: lower, at_least: 0, at_most: 20}
+values:
+  verdict: {type: outcome, outcomes: {accepted: green, wrong_answer: red}}

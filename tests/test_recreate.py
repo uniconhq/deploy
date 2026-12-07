@@ -1,6 +1,6 @@
 """Bootstrap hands every running service an `up` after a run and lets
-compose decide whether its configuration changed; one that is not running
-is not started.
+compose decide whether its configuration changed, except a runner whose
+labels changed, which it recreates; one that is not running is not started.
 """
 
 from __future__ import annotations
@@ -26,9 +26,9 @@ class _Compose:
     def container_id(self, service: str) -> str | None:
         return self.running.get(service)
 
-    def up(self, service: str) -> None:
+    def up(self, service: str, force_recreate: bool = False) -> None:
         self.brought_up.append(service)
-        if service in self.changed:
+        if force_recreate or service in self.changed:
             self.running[service] += "-new"
 
 
@@ -50,3 +50,11 @@ def test_a_service_that_is_not_running_is_left_alone() -> None:
     main.recreate_changed(compose, "backend", *main.GRADING_SERVICES)  # type: ignore[arg-type]
 
     assert compose.brought_up == []
+
+
+def test_a_relabelled_runner_is_recreated_though_compose_sees_no_change() -> None:
+    compose = _Compose({"runner-base": "b", "runner-exec": "a"}, changed=set())
+
+    main.recreate_changed(compose, *main.GRADING_SERVICES, force={"runner-exec"})  # type: ignore[arg-type]
+
+    assert compose.running == {"runner-base": "b", "runner-exec": "a-new"}

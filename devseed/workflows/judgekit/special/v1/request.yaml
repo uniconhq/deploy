@@ -6,11 +6,12 @@ description: >-
   one output is right, or an output can be partly right. The entrant's
   solution runs on the test's input under the task's limits; then the
   checker, a shared workflow of its own, reads the input, the solution's
-  output and the task's answer file, and scores the output from 0 to 1.
+  outbox folder, whose stdout is what it printed, and the task's answer
+  file, and writes a verdict and a score from 0 to 1.
 inputs:
   code: {type: file, title: Solution, help: The entrant's source file.}
   language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
-  input: {type: file, title: Test input, help: What the solution reads.}
+  input: {type: file, title: Test input, help: What the solution reads at /data/input.}
   answer:
     type: file
     title: Answer file
@@ -21,12 +22,13 @@ inputs:
 
 steps:
   - id: run-solution
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: ${{ inputs.code }}
+      program: ["${{ inputs.code }}"]
       language: ${{ inputs.language }}
-      stdin: ${{ inputs.input }}
-      time_limit: ${{ inputs.time_limit }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
       memory_limit: ${{ inputs.memory_limit }}
   - id: score-output
     use: judgekit/check@v1
@@ -37,6 +39,8 @@ steps:
       answer: ${{ inputs.answer }}
 
 outputs:
+  verdict: {from: "${{ steps.score-output.verdict }}", title: Verdict}
   score: {from: "${{ steps.score-output.score }}", title: Score}
+  ended: {from: "${{ steps.run-solution.ended }}", title: How it ended}
   time_ms: {from: "${{ steps.run-solution.time_ms }}", title: Run time, unit: ms}
   log: {from: "${{ steps.run-solution.log }}", title: Solution's log}

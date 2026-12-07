@@ -1,14 +1,3 @@
 {
-  "images": {},
-  "primitives": {
-    "exec": {
-      "v3": {
-        "image": "ghcr.io/uniconhq/primitive-exec@sha256:cd6b2918d0aab2678862486a1ab76235aee4690ad5ce7dde9e5d32a77a390d06",
-        "source": {
-          "github": "uniconhq/primitive-exec",
-          "tag": "v3.0.0"
-        }
-      }
-    }
-  }
+  "images": {}
 }

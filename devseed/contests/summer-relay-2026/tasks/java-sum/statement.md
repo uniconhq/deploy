@@ -1,3 +1,3 @@
 # Java Sum
 
-Read two integers and print their sum. Use Java 25.
+Read two integers from `/data/input` and print their sum. Use Java 25.

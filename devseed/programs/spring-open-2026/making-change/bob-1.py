@@ -1,4 +1,4 @@
-n = int(input())
+n = int(open("/data/input").read())
 best = None
 for quarters in range(n // 25, max(-1, n // 25 - 7), -1):
     rest = n - 25 * quarters

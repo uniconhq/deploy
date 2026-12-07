@@ -1,0 +1,5 @@
+# What a harness given to judgekit/harness@v1 writes in its outbox: its
+# verdict, accepted or wrong_answer, and a score from 0 to 1.
+values:
+  verdict: {type: outcome, outcomes: {accepted: green, wrong_answer: red}}
+  score: {better: higher, at_least: 0, at_most: 1}

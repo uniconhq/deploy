@@ -22,5 +22,7 @@ steps:
       memory_limit: 64
 
 outputs:
+  verdict: ${{ steps.judge.verdict }}
   score: ${{ steps.judge.score }}
+  ended: ${{ steps.judge.ended }}
   time_ms: ${{ steps.judge.time_ms }}

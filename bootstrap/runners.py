@@ -1,7 +1,7 @@
 """The development stack's runners: compose.dev.yaml runs one `unicon-base`
 runner and one `unicon-exec` runner on this machine's Docker. Bootstrap
 registers each at Forgejo as an instance runner and writes its id and token
-to .env, and writes the labels each takes, every one naming the step helper
+to .env, and writes the labels each takes, every one naming exec's image
 by its digest, since a job runs in the image its runner's label names. The
 exec runner takes one label per slot size in machine/slots.json, so a job
 of any slot lands on it.
@@ -19,18 +19,29 @@ DEV_RUNNERS = ("base", "exec")
 RUNNERS_PATH = "/admin/actions/runners"
 
 
-def labels(helper: str, slots: Path) -> dict[str, str]:
+def labels(exec_image: str, slots: Path) -> dict[str, str]:
     """DEV_RUNNER_BASE_LABELS and DEV_RUNNER_EXEC_LABELS, each a JSON list
     the runner's config takes as it is."""
-    if not is_by_digest(helper):
-        raise ValueError(f"the step helper {helper} is not named by its digest")
-    image = f"docker://{helper}"
+    if not is_by_digest(exec_image):
+        raise ValueError(f"the exec image {exec_image} is not named by its digest")
+    image = f"docker://{exec_image}"
     sizes = json.loads(slots.read_text())
     return {
         "DEV_RUNNER_BASE_LABELS": json.dumps([f"unicon-base:{image}"]),
         "DEV_RUNNER_EXEC_LABELS": json.dumps(
             [f"unicon-exec-{size}:{image}" for size in sizes]
         ),
+    }
+
+
+def relabelled(before: dict[str, str], after: dict[str, str]) -> set[str]:
+    """The runner services whose labels differ between two sets of .env
+    values."""
+    return {
+        f"runner-{name}"
+        for name in DEV_RUNNERS
+        if before.get(f"DEV_RUNNER_{name.upper()}_LABELS")
+        != after.get(f"DEV_RUNNER_{name.upper()}_LABELS")
     }
 
 

@@ -1,6 +1,4 @@
-import sys
-
-data = sys.stdin.read().split()
+data = open("/data/input").read().split()
 n, k = int(data[0]), int(data[1])
 numbers = sorted((int(x), i) for i, x in enumerate(data[2 : 2 + n], 1))
 lo, hi = 0, n - 1

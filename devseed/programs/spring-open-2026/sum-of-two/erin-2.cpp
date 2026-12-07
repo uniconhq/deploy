@@ -1,7 +1,9 @@
+#include <fstream>
 #include <iostream>
 
 int main() {
+    std::ifstream input("/data/input");
     long long a, b;
-    std::cin >> a >> b;
+    input >> a >> b;
     std::cout << a + b << "\n";
 }

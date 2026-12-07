@@ -54,10 +54,13 @@ class Compose:
             )
         return completed.stdout.decode("utf-8", "replace")
 
-    def up(self, *services: str) -> None:
+    def up(self, *services: str, force_recreate: bool = False) -> None:
+        """`force_recreate` makes a new container even when compose sees no
+        change, and leaves the services' dependencies as they are."""
+        options = ["--force-recreate", "--no-deps"] if force_recreate else []
         self._run(
             f"compose up {' '.join(services)}",
-            self._compose_command(["up", "-d", *services]),
+            self._compose_command(["up", "-d", *options, *services]),
         )
 
     def execute(

@@ -14,24 +14,31 @@ Five people:
 The workflows use each other's versions as steps:
 
 - `judgekit/classic@v1`, an entrant's program compiled and run on one
-  input by `unicon/exec@v4`, its output compared word by word with the
+  input by `unicon/exec`, its output compared word by word with the
   answer by a diff script of its own;
 - `judgekit/interactive@v1`, an entrant's program run beside the task's
-  judge by `unicon/exec@v4`, and a verdict script of its own;
+  judge by `unicon/exec`, and a verdict script of its own;
 - `judgekit/check@v1`, a checker the task brings, compiled and run by
-  `unicon/exec@v4`;
+  `unicon/exec`;
 - `judgekit/special@v1`, a run judged by a checker: the solution run by
-  `unicon/exec@v4`, and `judgekit/check@v1` as a box;
+  `unicon/exec`, and `judgekit/check@v1` as a box;
 - `judgekit/compare@v1`, an output matched word by word with the answer
-  file by a compare program of its own, run by `unicon/exec@v4`;
-- `alice/two-sum@v1`, alice's own: the solution run by `unicon/exec@v4`,
+  file by a compare program of its own, run by `unicon/exec`;
+- `judgekit/harness@v1`, an entrant's function compiled with the task's
+  harness, which holds main and scores it, run by `unicon/exec` as one
+  program of two items;
+- `judgekit/detect@v1`, a Python or C++ solution whose language a detect
+  script of its own finds from its code, run by `unicon/exec` and judged
+  by `judgekit/compare@v1` as a box;
+- `alice/two-sum@v1`, alice's own: the solution run by `unicon/exec`,
   and `judgekit/compare@v1` as a box;
 - `riverside/standard@v1`: `judgekit/classic@v1`
   under the club's limits;
 - `riverside/coins@v1`: the solution and then a checker of its own, both
-  run by `unicon/exec@v4`, the checker given a 2 MB table,
-  `data/fewest.bin`, uploaded into the draft, as its answer; its draft is
-  ahead of v1 by a changed checker;
+  run by `unicon/exec`, the checker given a 2 MB table,
+  `data/fewest.bin`, uploaded into the draft, as its answer, which it
+  reads with numpy, a package of the workflow's own; its draft is
+  ahead of v1 by a checker that says why, as a `message` output;
 - `dan/round-trip@v1`: `judgekit/classic@v1` twice, once each way;
 - `bob/practice@v1`: `judgekit/classic@v1` under bob's own limits, used by
   no task.
@@ -42,9 +49,11 @@ Three contests, all riverside's:
   closed by it, with results released: Sum of Two on judgekit/classic@v1,
   Grid Islands on riverside/standard@v1 with two subtasks and its points
   on release,
-  Making Change on riverside/coins@v1, due once bob's submission is in,
+  Making Change on riverside/coins@v1, whose check shows its entrants
+  can't import the checker's numpy, due once bob's submission is in,
   so carol's and erin's a minute later are late, and Guess the Number on
-  judgekit/interactive@v1. Two
+  judgekit/interactive@v1, where carol's second try, after her solve,
+  runs past its time limit and so moves no board. Two
   leaderboards: ICPC standings and points. A question bob asked, answered
   in public, and an announcement.
 - Summer Relay 2026, running: Closest Pair on judgekit/special@v1, whose
@@ -53,10 +62,17 @@ Three contests, all riverside's:
   pair of equal numbers, Round Trip on dan/round-trip@v1, and four sums on
   judgekit/classic@v1, each naming its toolchain or its packages: Array Sum
   with numpy, Java Sum on Java 25, Kotlin Sum with JUnit 5 from Maven
-  Central and TypeScript Sum with chai from npm. A relay points board, two
+  Central and TypeScript Sum with chai from npm, and Function Sum on
+  judgekit/harness@v1, where erin's function is wrong for large numbers.
+  A relay points board, two
   more days on Round Trip for erin, and a question from her not yet
   answered.
-- Autumn Open 2026, a draft with one task not written yet.
+- Autumn Open 2026, a draft with one task not written yet, Either Sum
+  on judgekit/detect@v1, whose entrants have docopt, built from its
+  source, and whose checks, one in each language, pass at its save, and
+  Keyword Count on judgekit/classic@v1, whose entrants have
+  pyahocorasick, built from its C source with the C compiler its lock
+  holds, and whose check passes at its save.
 
 The seed's files are beside this module: `workflows/<owner>/<name>/v<n>/`
 for each version and `draft/` for what a draft changes after its last
@@ -132,6 +148,8 @@ WORKFLOWS = (
     Workflow("dan", KIT, "check"),
     Workflow("dan", KIT, "special"),
     Workflow("dan", KIT, "compare"),
+    Workflow("dan", KIT, "harness"),
+    Workflow("dan", KIT, "detect"),
     Workflow("alice", "alice", "two-sum"),
     Workflow("alice", CLUB, "standard"),
     Workflow("alice", CLUB, "coins", made={"data/fewest.bin": fewest_coins}),
@@ -167,6 +185,7 @@ def hold_contests(callers: dict[str, api.Caller], say: Callable[[str], None]) ->
     for contest, tasks in (
         (contests.SPRING, contests.SPRING_TASKS),
         (contests.RELAY, contests.RELAY_TASKS),
+        (contests.AUTUMN, contests.AUTUMN_WRITTEN),
     ):
         for task in tasks:
             api.save_task(

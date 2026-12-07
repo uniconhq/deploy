@@ -6,4 +6,4 @@ function sum(numbers: number[]): number {
 }
 
 expect(sum([1, 2, 3, 4])).to.equal(10);
-console.log(sum(readFileSync(0, "utf8").trim().split(/\s+/).map(Number)));
+console.log(sum(readFileSync("/data/input", "utf8").trim().split(/\s+/).map(Number)));

@@ -1,4 +1,4 @@
-"""Forgejo: the two service accounts, the admin token and the OAuth apps.
+"""Forgejo: the service account, the admin token and the OAuth apps.
 
 Forgejo's API is reachable on the compose network and nowhere else: the proxy
 routes people to its sign-in and account pages and nothing more. So bootstrap

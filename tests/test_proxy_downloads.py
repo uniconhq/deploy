@@ -344,7 +344,7 @@ def test_nothing_but_a_file_of_a_draft_is_asked_at_the_drafts_door(asked: str) -
         ("/-/downloads/acme/spring/sum/inputs/checker/src/a%20b.py", "setting"),
         ("/-/downloads/acme/spring/sum/runs/sample/2/inputs/input", "run"),
         ("/-/downloads/acme/spring/sum/runs/all/1/inputs/tests/1/there.in", "run"),
-        ("/-/downloads/acme/spring/sum/3/runs/first_not_passed/1/inputs/input", "run"),
+        ("/-/downloads/acme/spring/sum/3/runs/sample/1/inputs/input", "run"),
         ("/-/downloads/acme/spring/sum/3/runs/all/12/inputs/cases/a.in", "run"),
     ],
 )

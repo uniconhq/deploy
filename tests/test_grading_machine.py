@@ -34,7 +34,7 @@ from bootstrap import images, main
 
 SCRIPT = Path(__file__).resolve().parents[1] / "machine" / "grading-machine.py"
 RUNNER = "data.forgejo.org/forgejo/runner:13.2.1@sha256:" + "d" * 64
-HELPER = "ghcr.io/uniconhq/helper@sha256:" + "e" * 64
+EXEC = "ghcr.io/uniconhq/primitive-exec@sha256:" + "e" * 64
 CGROUP_LINE = (
     "35 24 0:30 / /sys/fs/cgroup rw,nosuid,nodev,noexec,relatime shared:9 "
     "- cgroup2 cgroup2 rw,nsdelegate,memory_recursiveprot"
@@ -46,7 +46,6 @@ SETTINGS: dict[str, Any] = {
     "runner_binary_sha256": {"aarch64": "b" * 64, "x86_64": "c" * 64},
     "machine_hosts": {"ghcr.io": "140.82.112.34", "forge.example.org": "203.0.113.12"},
     "wall_allow": ["203.0.113.10:443", "[2001:db8::10]:443", "140.82.112.34:443"],
-    "test_image": "ghcr.io/uniconhq/primitive-exec@sha256:" + "a" * 64,
 }
 
 
@@ -333,7 +332,7 @@ def test_each_slots_runner_takes_one_job_under_its_label_with_its_box_users(
     small, *_, big = slots_of(machine, 16, 64)
     changed = {"runner_envs": {"TZ": "UTC"}}
     config = json.loads(
-        machine.runner_config(settings(machine, **changed), HELPER, big, 9 * 2**30)
+        machine.runner_config(settings(machine, **changed), EXEC, big, 9 * 2**30)
     )
 
     assert config == {
@@ -347,7 +346,7 @@ def test_each_slots_runner_takes_one_job_under_its_label_with_its_box_users(
                 "UNICON_BOX_USERS": "11300-11399",
                 "UNICON_CACHE_CAP_BYTES": str(9 * 2**30),
             },
-            "labels": [f"unicon-exec-big:docker://{HELPER}"],
+            "labels": [f"unicon-exec-big:docker://{EXEC}"],
         },
         "cache": {"enabled": False},
         "container": {
@@ -359,14 +358,14 @@ def test_each_slots_runner_takes_one_job_under_its_label_with_its_box_users(
             "docker_host": "-",
         },
     }
-    assert small.label(HELPER) == f"unicon-exec-small:docker://{HELPER}"
+    assert small.label(EXEC) == f"unicon-exec-small:docker://{EXEC}"
 
 
 def test_the_base_runner_takes_jobs_unprivileged_with_no_box_users_or_cache(
     machine: ModuleType,
 ) -> None:
     changed = {"runner_envs": {"TZ": "UTC"}}
-    config = json.loads(machine.base_config(settings(machine, **changed), HELPER))
+    config = json.loads(machine.base_config(settings(machine, **changed), EXEC))
 
     assert config == {
         "log": {"level": "info"},
@@ -375,7 +374,7 @@ def test_the_base_runner_takes_jobs_unprivileged_with_no_box_users_or_cache(
             "capacity": 4,
             "timeout": "3600s",
             "envs": {"TZ": "UTC"},
-            "labels": [f"unicon-base:docker://{HELPER}"],
+            "labels": [f"unicon-base:docker://{EXEC}"],
         },
         "cache": {"enabled": False},
         "container": {
@@ -389,22 +388,22 @@ def test_the_base_runner_takes_jobs_unprivileged_with_no_box_users_or_cache(
     }
 
 
-def test_the_labels_name_the_step_helper_bootstrap_reads(
+def test_the_labels_name_the_exec_image_bootstrap_reads(
     machine: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One pin, under the key bootstrap's labels read; a tag is refused."""
     assert machine.IMAGE_MANIFEST.name == images.RELEASE_MANIFEST
-    assert machine.STEP_HELPER == images.STEP_HELPER
+    assert machine.EXEC == images.EXEC
     manifest = tmp_path / "images.json"
     monkeypatch.setattr(machine, "IMAGE_MANIFEST", manifest)
-    manifest.write_text(json.dumps({"images": {"step-helper": HELPER}}))
+    manifest.write_text(json.dumps({"images": {"exec": EXEC}}))
 
-    assert machine.machine_helper() == HELPER
+    assert machine.machine_exec() == EXEC
 
-    for pinned in ({}, {"step-helper": "ghcr.io/uniconhq/step-helper:v1"}):
+    for pinned in ({}, {"exec": "ghcr.io/uniconhq/primitive-exec:v4"}):
         manifest.write_text(json.dumps({"images": pinned}))
-        with pytest.raises(machine.MachineError, match="pins no step-helper"):
-            machine.machine_helper()
+        with pytest.raises(machine.MachineError, match="pins no exec"):
+            machine.machine_exec()
 
 
 def test_no_two_slots_share_a_box_user_and_all_lie_where_exec_takes_them(
@@ -567,7 +566,7 @@ def test_the_self_test_names_each_option_the_remount_lost(
     monkeypatch.setattr(machine, "MOUNTINFO", mountinfo)
     report = machine.Report()
 
-    machine.check_kills(settings(machine), "small-1", report)
+    machine.check_kills(EXEC, "small-1", report)
 
     printed = capsys.readouterr().out
     assert "FAIL /sys/fs/cgroup kept every option it was remounted with" in printed
@@ -648,8 +647,8 @@ def test_a_target_is_held_got_through_or_not_tested(
         ({"grader_user": "root"}, "is root, a user setup did not make"),
         ({"runner_user": "root"}, "is root, a user setup did not make"),
         ({"grader_user": "Not A User"}, "not a user name"),
-        ({"test_image": "ubuntu:24.04"}, "test_image is pinned by its digest"),
-        ({"helper_image": HELPER}, "unknown settings: helper_image"),
+        ({"runner_image": "ubuntu:24.04"}, "runner_image is pinned by its digest"),
+        ({"helper_image": EXEC}, "unknown settings: helper_image"),
         ({"runner_binary_sha256": {}}, "for x86_64 or aarch64"),
         ({"runner_binary_sha256": {"arm64": "b" * 64}}, "for x86_64 or aarch64"),
         ({"runner_binary_sha256": ["b" * 64]}, "an object of texts"),
@@ -763,9 +762,9 @@ def test_the_users_setup_made_are_taken_again(
 
 
 def test_a_missing_setting_is_named(machine: ModuleType) -> None:
-    raw = {k: v for k, v in SETTINGS.items() if k not in ("server", "test_image")}
+    raw = {k: v for k, v in SETTINGS.items() if k not in ("server", "wall_allow")}
 
-    with pytest.raises(machine.MachineError, match="missing settings: server, test"):
+    with pytest.raises(machine.MachineError, match="missing settings: server, wall"):
         machine.Settings.of(raw)
 
 
@@ -859,9 +858,7 @@ def stubbed(
         monkeypatch.setattr(machine, name, tmp_path / name.lower())
     (tmp_path / "hosts").write_text("127.0.0.1 localhost\n")
     monkeypatch.setattr(machine, "HOSTS", tmp_path / "hosts")
-    (tmp_path / "images.json").write_text(
-        json.dumps({"images": {"step-helper": HELPER}})
-    )
+    (tmp_path / "images.json").write_text(json.dumps({"images": {"exec": EXEC}}))
     monkeypatch.setattr(machine, "IMAGE_MANIFEST", tmp_path / "images.json")
     # One daemon of an earlier setup, found by its socket.
     (tmp_path / "socket_directory").mkdir()
@@ -965,10 +962,10 @@ def test_setup_runs_one_runner_per_slot_and_clears_away_those_gone(
     for name in names[:-1]:
         # The cache's cap from its disk.
         assert (state / name / "config.yml").read_text() == machine.runner_config(
-            setup_settings(machine, tmp_path), HELPER, slots[name], 18 * 2**30
+            setup_settings(machine, tmp_path), EXEC, slots[name], 18 * 2**30
         )
     assert (state / "base" / "config.yml").read_text() == machine.base_config(
-        setup_settings(machine, tmp_path), HELPER
+        setup_settings(machine, tmp_path), EXEC
     )
     # Each runner without its `.runner` registered, as its own user.
     registered = [
@@ -1387,7 +1384,7 @@ def test_the_self_test_fills_each_slots_disk_and_watches_the_others(
     )
     report = machine.Report()
 
-    machine.check_disks(settings(machine), slots, report)
+    machine.check_disks(settings(machine), EXEC, slots, report)
 
     assert report.failed == [
         "/var/lib/unicon/cache.img is fully allocated on the machine's disk",
@@ -1417,7 +1414,7 @@ def test_the_self_test_fills_no_disk_while_a_runner_takes_gradings(
     monkeypatch.setattr(machine, "allocated", lambda _: 40 * 2**30)
     report = machine.Report()
 
-    machine.check_disks(settings(machine), slots_of(machine, 4, 8)[:2], report)
+    machine.check_disks(settings(machine), EXEC, slots_of(machine, 4, 8)[:2], report)
 
     assert report.failed == []
     assert (
@@ -1457,13 +1454,13 @@ def test_the_self_test_reads_from_another_slot_what_one_wrote_to_the_cache(
     grader = SimpleNamespace(pw_uid=os.getuid())
     report = machine.Report()
 
-    machine.check_cache(settings(machine), grader, slots_of(machine, 4, 16), report)
+    machine.check_cache(EXEC, grader, slots_of(machine, 4, 16), report)
 
     assert report.failed == [
         "slot small-3 reads what slot small-1 wrote to /cache, as the same owner"
     ]
     assert not (cache / ".self-test").exists()
-    machine.check_cache(settings(machine), grader, slots_of(machine, 2, 4), report)
+    machine.check_cache(EXEC, grader, slots_of(machine, 2, 4), report)
     assert "--   a write to /cache from one slot is read from another" in (
         capsys.readouterr().out
     )

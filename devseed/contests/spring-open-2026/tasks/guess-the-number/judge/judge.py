@@ -1,34 +1,38 @@
 """Guess the Number's judge: answer up to 20 guesses at the secret in
-`input`, and report how many it took."""
+`/data/input`, and write its verdict. Opening its pipes never waits, and
+it finishes however the entrant behaves."""
 
-import os
-import sys
 from pathlib import Path
+from typing import BinaryIO
 
-report = os.environ["UNICON_REPORT"]
-secret = int(Path("input").read_text())
-
-
-def write(name: str, value: int) -> None:
-    with open(os.path.join(report, name), "w") as stream:
-        stream.write(f"{value}\n")
+secret = int(Path("/data/input").read_text())
 
 
-for guesses in range(1, 21):
-    line = sys.stdin.readline()
-    if not line.strip():
-        write("verdict", 1)  # the entrant left
-        break
-    guess = int(line)
-    write("guesses", guesses)
-    if guess == secret:
-        write("verdict", 0)
-        print("correct", flush=True)  # may fail if the entrant has gone
-        break
+def reply(replies: BinaryIO, word: str) -> bool:
+    """Send `word`; False when the entrant has gone."""
     try:
-        print("higher" if guess < secret else "lower", flush=True)
+        replies.write(f"{word}\n".encode())
     except BrokenPipeError:
-        write("verdict", 1)  # the entrant left before it was answered
-        break
-else:
-    write("verdict", 1)
+        return False
+    return True
+
+
+def judge() -> str:
+    with (
+        open("/pipes/from_entrant") as guesses,
+        open("/pipes/to_entrant", "wb", buffering=0) as replies,
+    ):
+        for _ in range(20):
+            try:
+                guess = int(guesses.readline())
+            except ValueError:
+                return "wrong_answer"  # the entrant left or sent no number
+            if guess == secret:
+                reply(replies, "correct")
+                return "accepted"
+            if not reply(replies, "higher" if guess < secret else "lower"):
+                return "wrong_answer"
+    return "wrong_answer"
+
+
+Path("/box/out/verdict").write_text(f"{judge()}\n")

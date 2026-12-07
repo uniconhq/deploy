@@ -1,0 +1,48 @@
+# judgekit/detect@v1: one run of a Python or C++ solution, its language
+# found from its code by the detect script beside this file, then judged by
+# judgekit/compare@v1.
+description: >-
+  Runs a Python or C++ solution on one test, its language found from its
+  code by this workflow's own detect script, so the entrant does not name
+  it. Then judgekit/compare@v1 compares what it printed with the answer
+  file, word by word.
+inputs:
+  code: {type: file, title: Solution}
+  input: {type: file, title: Test input, help: What the solution reads at /data/input.}
+  answer: {type: file, title: Answer file}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: detect
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.detect/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      cpu_time_limit: 5
+      memory_limit: 256
+      data:
+        code: ${{ inputs.code }}
+  - id: solution
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: ${{ steps.detect.language }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+  - id: compare
+    use: judgekit/compare@v1
+    with:
+      output: ${{ steps.solution.output }}
+      answer: ${{ inputs.answer }}
+
+outputs:
+  verdict: ${{ steps.compare.verdict }}
+  score: ${{ steps.compare.score }}
+  language: {from: "${{ steps.detect.language }}", title: Language}
+  ended: {from: "${{ steps.solution.ended }}", title: How it ended}
+  time_ms: {from: "${{ steps.solution.time_ms }}", title: Run time, unit: ms}
+  log: {from: "${{ steps.solution.log }}", title: Compile log}

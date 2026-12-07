@@ -8,10 +8,9 @@
 name: unicon
 
 # The backend's environment: only the backend's own keys, not the whole of
-# .env, so nothing here carries the Forgejo administrator password or the
-# Garage RPC secret. The addresses of the other services on the compose
-# network, the bucket names and the account bootstrap makes are written here
-# as they are; the rest comes from .env.
+# .env, so nothing here carries the Garage RPC secret. The addresses of the
+# other services on the compose network, the bucket names and the account
+# bootstrap makes are written here as they are; the rest comes from .env.
 # Plain ${...} rather than ${...:?}, because compose interpolates every service
 # on every command and bootstrap has to start Postgres before these exist. The
 # backend checks them at boot and refuses to start on a missing one.
@@ -32,6 +31,9 @@ x-backend-env: &backend-env
   # account protected tags are reserved for and the only one that may push or
   # merge to a contest's or a task's branch.
   UNICON_FORGE_PLATFORM_ACCOUNT: unicon-backend
+  # That account's password. Forgejo asks for it to make and delete the token
+  # each grading reads its submission with.
+  UNICON_FORGE_ADMIN_PASSWORD: ${FORGEJO_BACKEND_PASSWORD}
   UNICON_FORGE_OAUTH_CLIENT_ID: ${UNICON_FORGE_OAUTH_CLIENT_ID}
   UNICON_FORGE_OAUTH_CLIENT_SECRET: ${UNICON_FORGE_OAUTH_CLIENT_SECRET}
   UNICON_SESSION_SIGNING_KEY: ${UNICON_SESSION_SIGNING_KEY}
@@ -72,9 +74,6 @@ x-backend-env: &backend-env
   UNICON_SLOT_SIZES: ${UNICON_SLOT_SIZES}
   # The most bytes one step's artifact may be (see .env.example).
   UNICON_ARTIFACT_MAX: ${UNICON_ARTIFACT_MAX}
-  # Step images withdrawn by hand, by digest, comma separated, which no
-  # grading runs (see .env.example).
-  UNICON_WITHDRAWN_IMAGES: ${UNICON_WITHDRAWN_IMAGES:-}
   # The mail server invite mail goes through: the one Forgejo sends its
   # confirmations and password resets through (below), from the same .env
   # keys, so one set of credentials serves both. MAIL_SMTP_ADDR empty sends

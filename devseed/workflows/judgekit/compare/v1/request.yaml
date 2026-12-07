@@ -5,25 +5,25 @@ description: >-
   Both are split into words on spaces, tabs and new lines, so extra
   spaces, blank lines and a missing last new line do not matter, but
   every word must match exactly, letter case included. When every word
-  matches, the output is taken and scores 1. Otherwise it is not taken,
-  and its message says which word was the first to differ, or that the
-  output has too few or too many words, without showing the answer.
+  matches, the output is accepted and scores 1. Otherwise it is a wrong
+  answer and scores 0.
 inputs:
-  output: {type: file, title: Entrant's output}
+  output: {type: folder, title: Entrant's output, help: The solution's outbox; what it printed is stdout.}
   answer: {type: file, title: Answer file}
 
 steps:
   - id: compare
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: ${{ workflow.compare/ }}
+      program: ["${{ workflow.compare/ }}"]
       language: python
       manifest: ${{ workflow.program.yaml }}
-      time_limit: 5
+      cpu_time_limit: 5
       memory_limit: 256
-      files:
+      data:
         output: ${{ inputs.output }}
         answer: ${{ inputs.answer }}
 
 outputs:
+  verdict: {from: "${{ steps.compare.verdict }}", title: Verdict}
   score: {from: "${{ steps.compare.score }}", title: Score}

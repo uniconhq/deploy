@@ -12,7 +12,7 @@ It throws the stack's data away (`down -v`: the database, Forgejo and the
 object store), bootstraps an empty stack and starts the app profile, its
 runners among it, with the images already built: `--build` rebuilds the
 backend and the frontend from their checkouts first, before bootstrap. The
-grading images stay in the local registry, outside the stack. The keys are
+grading image stays in the local registry, outside the stack. The keys are
 kept in `.env`; bootstrap keeps a key it does not know at the end of the
 file. Then it makes the accounts with Forgejo's own command, signs each in
 through Forgejo's pages, and makes the rest through the API, with the steps

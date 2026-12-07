@@ -5,6 +5,8 @@ places, that add up to *k*.
 
 ## Input
 
+Read the input from `/data/input`.
+
 A line with *n* and *k*, then a line with the *n* numbers. *n* is from 2
 to 2,000; every number is between -1,000,000,000 and 1,000,000,000, and
 exactly one pair adds up to *k*.

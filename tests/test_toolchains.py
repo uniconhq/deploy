@@ -2,8 +2,11 @@
 
 from pathlib import Path
 
-from bootstrap.core_yaml import load
+from ruamel.yaml import YAML
+
 from devseed import LANGUAGES, contests, submissions, task_request
+
+load = YAML(typ="safe").load
 
 
 def test_the_backend_has_a_persistent_resolver_folder() -> None:
@@ -53,6 +56,17 @@ def test_the_seed_has_kotlin_with_junit_5_and_typescript_with_chai() -> None:
         "typescript": {"packages": ["chai@6", "@types/chai@5", "@types/node@26"]}
     }
     assert {"kotlin-sum", "typescript-sum"} <= set(contests.RELAY_TASKS)
+
+
+def test_the_seed_builds_a_pure_python_source_and_one_holding_c_code() -> None:
+    """docopt and pyahocorasick have no wheel for the task's Python, and
+    only pyahocorasick holds C code, so every reset builds both kinds at
+    the save, each through a check."""
+    for task, package in (("either-sum", "docopt"), ("keyword-count", "pyahocorasick")):
+        assert task in contests.AUTUMN_WRITTEN
+        request = load(task_request(contests.AUTUMN, task))
+        assert request["environment"] == {"python": {"packages": [package]}}
+        assert request["checks"]
 
 
 def test_each_seeded_program_is_in_a_language_its_task_offers() -> None:

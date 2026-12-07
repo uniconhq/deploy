@@ -6,6 +6,8 @@ joined. How many islands are there?
 
 ## Input
 
+Read the input from `/data/input`.
+
 A line with the number of rows *r* and columns *c*, each between 1 and
 300, then *r* lines of *c* characters each.
 

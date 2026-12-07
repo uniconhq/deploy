@@ -1,0 +1,6 @@
+# What the checker beside this file writes in its outbox: its verdict,
+# accepted or wrong_answer, a score from 0 to 1, and why, as its message.
+values:
+  verdict: {type: outcome, outcomes: {accepted: green, wrong_answer: red}}
+  score: {better: higher, at_least: 0, at_most: 1}
+  message: {type: text}

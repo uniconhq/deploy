@@ -1,29 +1,19 @@
-"""The platform org and its package store, which bootstrap makes before the
-primitives. These run bootstrap's steps against the in-memory Forgejo of
-forgejo_fake.py.
+"""The platform org and its package store, which bootstrap makes. These
+run bootstrap's steps against the in-memory Forgejo of forgejo_fake.py.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from bootstrap import main
-from bootstrap.images import Manifest
 from bootstrap.summary import Summary
 from tests.forgejo_fake import FakeForgejo
 
-DEPLOY = Path(__file__).resolve().parent.parent
 TOKEN = "provisioning-token"
-NO_PRIMITIVES = Manifest(
-    path=DEPLOY / "images.local.json",
-    images={"step-helper": "localhost:5000/uniconhq/step-helper@sha256:" + "0" * 64},
-    primitives=(),
-)
 
 
 def _seed(forge: FakeForgejo) -> None:
     values = {"UNICON_FORGE_ADMIN_TOKEN": TOKEN}
-    main._seed_platform(forge, NO_PRIMITIVES, values, Summary(), False)
+    main._seed_platform(forge, values, Summary())
 
 
 def test_the_platform_org_is_public_and_made_by_the_platform_account() -> None:
@@ -33,7 +23,7 @@ def test_the_platform_org_is_public_and_made_by_the_platform_account() -> None:
 
     assert forge.body_of("POST", "/orgs") == {
         "username": "unicon",
-        "description": "Unicon's own primitives",
+        "description": "Unicon's own repositories",
         "visibility": "public",
         "repo_admin_change_team_access": False,
     }

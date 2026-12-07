@@ -14,13 +14,16 @@ scoring:
   groups:
     sample: {there: [tests/1/there.in]}
   values:
-    both_ways: {block: sum, over: {runs: all}, of: {run: [all, passed]}}
+    both_ways:
+      block: sum
+      over: {runs: all}
+      of: {block: mul, of: [{run: [all, there_score]}, {run: [all, back_score]}]}
     points: {block: mul, of: [25, {value: both_ways}]}
   show:
     always:
       values: [points, both_ways]
       outputs: [log, compiled]
       runs:
-        - {of: all, fields: [verdict, passed, there_score, back_score, label, message]}
+        - {of: all, fields: [there_verdict, there_score, there_ended, back_verdict, back_score, back_ended]}
         - {of: sample, fields: [there, there_answer, back, back_answer]}
 submissions: {rate: {count: 10, per: 60}}

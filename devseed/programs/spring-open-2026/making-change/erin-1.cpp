@@ -1,9 +1,11 @@
+#include <fstream>
 #include <iostream>
 #include <vector>
 
 int main() {
+    std::ifstream input("/data/input");
     int n;
-    std::cin >> n;
+    input >> n;
     const int coins[] = {1, 7, 10, 25};
     std::vector<int> fewest(n + 1, 1 << 30), last(n + 1, 0);
     fewest[0] = 0;

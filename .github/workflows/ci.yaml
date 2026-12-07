@@ -63,9 +63,9 @@ jobs:
     steps:
       # compose.dev.yaml builds backend and frontend from the sibling
       # checkouts, with the forge checkout handed to the backend's build as
-      # the context `forge`, and scripts/build-images.py builds the grading
-      # images from the runner and primitive-exec, so the repos sit
-      # beside each other the way they do on a laptop. Each sibling is checked
+      # the context `forge`, and scripts/build-images.py builds the exec
+      # image from primitive-exec, so the repos sit beside each other the
+      # way they do on a laptop. Each sibling is checked
       # out at the branch a hand run names; on a pull request, at the
       # sibling's branch of the same name when it has one, so a change made
       # across repos is tried together before any of it merges; otherwise at
@@ -76,7 +76,7 @@ jobs:
           NAMED: ${{ inputs.siblings }}
           BRANCH: ${{ github.head_ref }}
         run: |
-          for repo in forge backend frontend runner primitive-exec; do
+          for repo in forge backend frontend primitive-exec; do
             ref=main
             if [ -n "$NAMED" ]; then
               ref=$NAMED
@@ -107,12 +107,6 @@ jobs:
           repository: uniconhq/frontend
           ref: ${{ steps.refs.outputs['frontend'] }}
           path: frontend
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: uniconhq/runner
-          ref: ${{ steps.refs.outputs['runner'] }}
-          path: runner
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -152,11 +146,11 @@ jobs:
           use: false
       - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487  # v4.0.0
 
-      # Into a registry on localhost, for real digests; images.local.json
-      # then tells bootstrap what to seed the forge with. Each image's layers
-      # are kept in the Actions cache, so a layer whose inputs did not change
-      # since an earlier run is not built again.
-      - name: build the grading images
+      # Into a registry on localhost, for a real digest; images.local.json
+      # then tells bootstrap what the runners' labels name. The image's
+      # layers are kept in the Actions cache, so a layer whose inputs did
+      # not change since an earlier run is not built again.
+      - name: build the exec image
         working-directory: deploy
         env:
           BUILDER: ${{ steps.buildx.outputs.name }}
@@ -313,7 +307,7 @@ jobs:
           expect 404 GET "$app/-/downloads/acme/spring/sum/inputs/header"
           expect 404 PUT "$app/-/downloads/acme/spring/sum/inputs/header"
           expect 404 GET "$app/-/downloads/acme/spring/sum/runs/all/1/inputs/input"
-          expect 404 GET "$app/-/downloads/acme/spring/sum/1/runs/first_not_passed/1/inputs/input"
+          expect 404 GET "$app/-/downloads/acme/spring/sum/1/runs/sample/1/inputs/input"
           expect 404 GET "$app/-/downloads/door"
 
       # The dev overlay's two runners, which bootstrap registered and the app
@@ -336,47 +330,6 @@ jobs:
           done
           echo "the dev runners never connected"; exit 1
 
-      # forge's live tests, which check what only a real Forgejo can, against
-      # this stack: Forgejo and Garage on the ports compose.dev.yaml publishes
-      # on loopback, with the platform's admin token, and the stack's
-      # Postgres for the databases the tests make and drop. -rs lists every
-      # skip with its reason.
-      #
-      # They run beside the browser test, in the background, and the step
-      # after it waits for them. Each makes its own people, orgs and
-      # repositories under a random suffix at Forgejo, and its own databases
-      # on the stack's Postgres, reaches Forgejo and Garage on their loopback
-      # ports rather than through the proxy, and reads nothing the browser
-      # test makes, nor the browser test anything of theirs. Their output and
-      # exit code go to files.
-      - name: start forge's live tests against this stack
-        working-directory: forge
-        run: |
-          # An empty value would skip the tests that need it rather than fail.
-          env_value() {
-            value="$(grep "^$1=" ../deploy/.env | cut -d= -f2-)"
-            if [ -z "$value" ]; then echo "$1 is empty in .env" >&2; return 1; fi
-            echo "$value"
-          }
-          forge_token="$(env_value UNICON_FORGE_ADMIN_TOKEN)"
-          forge_public_url="$(env_value FORGEJO_PUBLIC_URL)"
-          s3_access_key="$(env_value UNICON_S3_ACCESS_KEY)"
-          s3_secret_key="$(env_value UNICON_S3_SECRET_KEY)"
-          postgres_password="$(env_value POSTGRES_SUPERUSER_PASSWORD)"
-          export UNICON_LIVE_FORGE_URL=http://127.0.0.1:3300
-          export UNICON_LIVE_FORGE_ADMIN_TOKEN="$forge_token"
-          export UNICON_LIVE_FORGE_PUBLIC_URL="$forge_public_url"
-          export UNICON_LIVE_S3_ENDPOINT=http://127.0.0.1:3900
-          export UNICON_LIVE_S3_ACCESS_KEY="$s3_access_key"
-          export UNICON_LIVE_S3_SECRET_KEY="$s3_secret_key"
-          export UNICON_TEST_DATABASE_URL="postgresql+psycopg://postgres:$postgres_password@127.0.0.1:55432/postgres"
-          (
-            set +e
-            uv sync --frozen && uv run --frozen pytest -m live -rs tests/live
-            echo "$?" > "$RUNNER_TEMP/live-tests.code"
-            mv "$RUNNER_TEMP/live-tests.code" "$RUNNER_TEMP/live-tests.exit"
-          ) < /dev/null > "$RUNNER_TEMP/live-tests.log" 2>&1 &
-
       # tests/e2e from a browser: among them real grading runs on the dev
       # runners, read on a contest's leaderboards, and a task's file downloaded
       # through the download door with an organiser's session, which the
@@ -391,21 +344,11 @@ jobs:
           test "$(cat "$RUNNER_TEMP/browser.exit")" = 0
           uv run pytest tests/e2e -v
 
-      # The live tests started before the browser test, waited for here,
-      # with their output, -rs's list of every skip with its reason among it.
-      - name: forge's live tests pass against this stack
-        run: |
-          until [ -f "$RUNNER_TEMP/live-tests.exit" ]; do sleep 2; done
-          cat "$RUNNER_TEMP/live-tests.log"
-          exit "$(cat "$RUNNER_TEMP/live-tests.exit")"
-
       - name: a 500 MB file reaches object storage through the forge
         working-directory: deploy
         run: uv run scripts/check-lfs.py --exact
 
-      # Nothing is made the second time: no secret, no version, no runner.
-      # It lists what was already there, unicon/exec at v4 among them, and no
-      # unicon/compile or unicon/exec at v1.
+      # Nothing is made the second time: no secret, no repository, no runner.
       - name: a second bootstrap changes nothing
         working-directory: deploy
         run: |
@@ -413,9 +356,6 @@ jobs:
           uv run bootstrap | tee second-run.txt
           diff .env.first .env
           grep -q '^created: 0,' second-run.txt
-          grep -q "present  primitive unicon/exec version v4\$" second-run.txt
-          if grep -q "primitive unicon/compile" second-run.txt; then exit 1; fi
-          if grep -q "primitive unicon/exec version v1" second-run.txt; then exit 1; fi
 
       # After the browser test, which signs in from this machine too. A burst
       # of 300 sign-in posts from one address: 240 over the rate pass at once,

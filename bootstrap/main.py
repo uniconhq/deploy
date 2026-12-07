@@ -11,25 +11,17 @@ interrupted run can be resumed by running it again.
 After the accounts and the OAuth application, and before the proxy lets
 anyone sign up, the orgs `actions` and `forgejo` get the copies of the
 actions every job uses, each `main` at its pin (actions.py). Then the forge
-is seeded with the platform org and what is in it: the primitives, each
-version the image manifest lists mirrored from its repository with the
-manifest's image digest written in (primitives.py, images.py). The platform
-makes no workflows: an organiser picks or makes one for each task, and a
-development stack's seed makes its own through the API (devseed). Every
-primitive version goes to its own tag, and a tag already at the forge is
-never edited, save one whose image alone differs, which moves to the new
-image: every version is compared with the forge before any is seeded, and
-one that differs otherwise stops the run there, naming each. The grading
-machines' slot sizes, from machine/slots.json, the one table of them, which
-a machine's setup reads too, go into .env: the forge plans each exec job
-into one of them.
+gets the platform org and its package store. The platform makes no
+workflows: an organiser picks or makes one for each task, and a
+development stack's seed makes its own through the API (devseed). The
+grading machines' slot sizes, from machine/slots.json, the one table of
+them, which a machine's setup reads too, go into .env: the forge plans each
+exec job into one of them.
 
 On a development stack, the one whose compose files include compose.dev.yaml,
 bootstrap also registers the two runners that overlay runs at Forgejo,
-writes their ids, tokens and labels to .env, each label naming the step
-helper by its digest in the manifest, and brings them up to it. Only there
-does --rewrite rewrite the primitive versions in place instead of leaving
-them.
+writes their ids, tokens and labels to .env, each label naming exec's image
+by its digest in the image manifest (images.py), and brings them up to it.
 
 Garage holds Forgejo's bucket, FORGEJO_LFS_BUCKET, with every file a person
 uploads, and the backend's two, UNICON_BUCKETS. Nothing a browser sends
@@ -55,7 +47,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -66,15 +58,13 @@ from bootstrap import (
     envfile,
     images,
     postgres,
-    primitives,
     runners,
     secret_values,
 )
 from bootstrap.compose import Compose, ComposeFailed
 from bootstrap.forgejo import Forgejo, ForgejoError, OAuthApplication
 from bootstrap.garage import Garage, GarageError
-from bootstrap.images import Manifest
-from bootstrap.platform_repos import PLATFORM_ORG, Outcome, PlatformRepos, Standing
+from bootstrap.platform_repos import PLATFORM_ORG, PlatformRepos
 from bootstrap.readiness import NotReady, wait_for
 from bootstrap.summary import Summary
 
@@ -123,12 +113,6 @@ class LostEnvironment(Exception):
     """
 
 
-class DifferingVersions(ValueError):
-    """Versions at the forge differ from what is here, and a version is never
-    edited without being told to.
-    """
-
-
 def main(argv: list[str] | None = None) -> int:
     options = _parse_arguments(argv)
     template = options.directory / ".env.example"
@@ -140,10 +124,6 @@ def main(argv: list[str] | None = None) -> int:
     values: dict[str, str] = {}
 
     try:
-        refuse_rewrite_outside_development(options.rewrite, development)
-        manifest = images.load(images.choose(options.directory, options.images))
-        print(f"images from {manifest.path.name}")
-
         previous = envfile.load(env_path)
         _refuse_to_regenerate_over_existing_data(compose, env_path, previous)
         values = _starting_values(template, previous)
@@ -152,9 +132,10 @@ def main(argv: list[str] | None = None) -> int:
         _derive_values(values, development=development)
         values["UNICON_SLOT_SIZES"] = slot_sizes(options.directory / SLOT_TABLE)
         if development:
-            values.update(
-                runners.labels(manifest.step_helper, options.directory / SLOT_TABLE)
-            )
+            manifest = images.load(images.choose(options.directory, options.images))
+            print(f"images from {manifest.path.name}")
+            values.update(runners.labels(manifest.exec, options.directory / SLOT_TABLE))
+        relabelled = runners.relabelled(previous, values)
         envfile.write(env_path, template, values)
 
         _start_storage(compose, values, summary)
@@ -165,8 +146,7 @@ def main(argv: list[str] | None = None) -> int:
 
         _copy_actions(compose, values, summary)
 
-        _seed_platform(compose, manifest, values, summary, options.rewrite)
-        envfile.write(env_path, template, values)
+        _seed_platform(compose, values, summary)
 
         compose.up("proxy")
         if development:
@@ -175,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
 
         recreate_changed(compose, "backend")
         if development:
-            recreate_changed(compose, *GRADING_SERVICES)
+            recreate_changed(compose, *GRADING_SERVICES, force=relabelled)
     except (
         ComposeFailed,
         envfile.MissingTemplate,
@@ -221,22 +201,19 @@ def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         type=Path,
         default=None,
         help=(
-            f"the image manifest. Default: {images.LOCAL_MANIFEST} when a local "
-            f"build wrote it, otherwise {images.RELEASE_MANIFEST}"
-        ),
-    )
-    parser.add_argument(
-        "--rewrite",
-        action="store_true",
-        help=(
-            "development stacks only: rewrite each version of each primitive "
-            "in place to what is here now, instead of stopping at a version "
-            "at the forge that differs"
+            f"the image manifest the dev runners' labels name. Default: "
+            f"{images.LOCAL_MANIFEST} when a local build wrote it, otherwise "
+            f"{images.RELEASE_MANIFEST}"
         ),
     )
     options = parser.parse_args(argv)
     if options.file is None:
         options.file = ["compose.yaml", "compose.dev.yaml"]
+    if options.images is not None and not is_development(options.file):
+        parser.error(
+            "--images names the dev runners' images, and only a "
+            "development stack has them"
+        )
     return options
 
 
@@ -245,19 +222,6 @@ def is_development(files: list[str]) -> bool:
     is one of them.
     """
     return any(Path(file).name == DEVELOPMENT_OVERLAY for file in files)
-
-
-def refuse_rewrite_outside_development(rewrite: bool, development: bool) -> None:
-    """A version is frozen. Rewriting one in place is allowed on a
-    development stack, where nothing published outlives a reset, and nowhere
-    else, whatever the flag says.
-    """
-    if rewrite and not development:
-        raise ValueError(
-            f"--rewrite rewrites published versions and is only for a "
-            f"development stack, one started with {DEVELOPMENT_OVERLAY}. A "
-            "changed definition on any other stack is a new version."
-        )
 
 
 def _refuse_to_regenerate_over_existing_data(
@@ -528,116 +492,16 @@ def _copy_actions(compose: Compose, values: dict[str, str], summary: Summary) ->
         summary.record(f"action copy {copy} at its pin", moved)
 
 
-def _seed_platform(
-    compose: Compose,
-    manifest: Manifest,
-    values: dict[str, str],
-    summary: Summary,
-    rewrite: bool,
-) -> None:
-    """The platform org and each version of the primitives the manifest pins.
-
-    Every version is compared with the forge first, so that any that differs
-    stops the run before anything is seeded, unless `rewrite`. A primitive
-    version whose declaration differs only where the compiler does not read,
-    its image, a title, a description or a comment, is not one of them: it
-    moves.
-    """
+def _seed_platform(compose: Compose, values: dict[str, str], summary: Summary) -> None:
+    """The platform org and its package store."""
     repos = PlatformRepos(
         Forgejo(compose, "forgejo"), values["UNICON_FORGE_ADMIN_TOKEN"]
     )
-    mirrored = {
-        release: primitives.version_files(release) for release in manifest.primitives
-    }
-    if not rewrite:
-        refuse_differing_versions(
-            manifest,
-            [
-                f"{PLATFORM_ORG}/{release.name}@{release.version}, against what "
-                f"{manifest.path.name} pins for it"
-                for release, files in mirrored.items()
-                if primitives.standing_of(repos, release, files) is Standing.DIFFERENT
-                and not primitives.moves_in_place(repos, release, files)
-            ],
-        )
-
     summary.record(f"forgejo organisation {PLATFORM_ORG}", repos.ensure_platform_org())
     summary.record(
         "package store unicon/packages",
         repos.ensure_repository(PLATFORM_ORG, "packages"),
     )
-    for primitive in manifest.primitive_names:
-        repo = primitives.repository(primitive)
-        summary.record(
-            f"primitive {PLATFORM_ORG}/{primitive} repository",
-            repos.ensure_repository(PLATFORM_ORG, repo),
-        )
-        for release in manifest.versions_of(primitive):
-            outcome = primitives.mirror(
-                repos, release, mirrored[release], rewrite=rewrite
-            )
-            _record_version(
-                summary,
-                f"primitive {PLATFORM_ORG}/{primitive}",
-                release.version,
-                outcome,
-            )
-        summary.record(
-            f"primitive {PLATFORM_ORG}/{primitive} mark {primitives.PRIMITIVE_TOPIC}",
-            repos.ensure_mark(PLATFORM_ORG, repo, primitives.PRIMITIVE_TOPIC),
-        )
-
-    # An image the operator withdrew runs nowhere, under whatever name it is
-    # given, as it is matched by its digest: the forge refuses it. An entry
-    # no primitive at the forge names withdraws nothing, which is said.
-    entries = [
-        image.strip()
-        for image in values.get("UNICON_WITHDRAWN_IMAGES", "").split(",")
-        if image.strip()
-    ]
-    named = primitives.images_at_forge(repos, manifest.primitive_names)
-    for entry in entries:
-        if not _digest(entry) or all(
-            _digest(image) != _digest(entry) for image in named
-        ):
-            print(
-                f"note: UNICON_WITHDRAWN_IMAGES names {entry}, which no primitive "
-                "at the forge runs by that digest, so it withdraws nothing"
-            )
-
-
-def _digest(image: str) -> str:
-    """The digest an image is named by, `sha256:...`, empty for one named
-    by its tag alone."""
-    return image.partition("@")[2]
-
-
-def refuse_differing_versions(manifest: Manifest, differing: list[str]) -> None:
-    """Stop the run, naming each version at the forge that differs from what
-    is here.
-    """
-    if not differing:
-        return
-    raise DifferingVersions(
-        "nothing is seeded, since these versions at the forge differ from "
-        "what is here and a version is never edited:\n"
-        + "".join(f"  {version}\n" for version in differing)
-        + "A primitive's declaration changed beyond its image goes under a new "
-        f"version in {manifest.path.name}. On a development stack, "
-        "uv run bootstrap --rewrite rewrites each version in place instead."
-    )
-
-
-def _record_version(
-    summary: Summary, what: str, version: str, outcome: Outcome
-) -> None:
-    """One summary line for a version. A rewritten or moved version counts
-    as made and says so.
-    """
-    label = f"{what} version {version}"
-    if outcome in (Outcome.REWRITTEN, Outcome.MOVED):
-        label += f" ({outcome.value})"
-    summary.record(label, outcome is not Outcome.PRESENT)
 
 
 def _register_dev_runners(
@@ -659,7 +523,9 @@ def _register_dev_runners(
         summary.record(f"runner {name}", created=True)
 
 
-def recreate_changed(compose: Compose, *services: str) -> None:
+def recreate_changed(
+    compose: Compose, *services: str, force: Collection[str] = ()
+) -> None:
     """Bring each running service up to the values now in .env.
 
     A running container keeps the environment it started with, so a re-minted
@@ -671,12 +537,16 @@ def recreate_changed(compose: Compose, *services: str) -> None:
     not running is left as it is, since the app and the dev overlay's
     runners run only when someone started the `app` profile; whatever starts
     them with `up` gives them the new values.
+
+    Compose leaves a config's interpolated `content` out of what it compares,
+    so a runner whose labels changed looks unchanged to it: each service in
+    `force` is recreated whether compose sees a change or not.
     """
     for service in services:
         if not compose.is_running(service):
             continue
         before = compose.container_id(service)
-        compose.up(service)
+        compose.up(service, force_recreate=service in force)
         if compose.container_id(service) != before:
             print(f"recreated {service}, as its configuration changed")
 

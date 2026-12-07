@@ -1,0 +1,4 @@
+# What the detect script beside this file writes in its outbox: the
+# solution's language, one of the two it tells apart.
+values:
+  language: {type: outcome, outcomes: {python: blue, cpp: purple}}

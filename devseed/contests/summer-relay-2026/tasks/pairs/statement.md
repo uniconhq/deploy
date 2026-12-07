@@ -5,6 +5,8 @@ places, whose sum is as close to *k* as possible.
 
 ## Input
 
+Read the input from `/data/input`.
+
 A line with *n* and *k*, then a line with the *n* numbers. *n* is from 2
 to 20,002; every number and *k* are between 1 and 2,000,000,000.
 

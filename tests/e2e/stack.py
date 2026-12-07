@@ -36,12 +36,12 @@ DEPLOY = Path(__file__).resolve().parents[2]
 VERDICT_TIMEOUT_MS = 300_000
 CREATE_TIMEOUT_MS = 60_000
 
-SAMPLE = "a, b = map(int, input().split())\nprint(a + b)\n"
-WRONG = "a, b = map(int, input().split())\nprint(a - b)\n"
+SAMPLE = 'a, b = map(int, open("/data/input").read().split())\nprint(a + b)\n'
+WRONG = 'a, b = map(int, open("/data/input").read().split())\nprint(a - b)\n'
 
 # A statement of the task's own: a contest does not open while a task's
 # published statement is still the one a new task starts with.
-STATEMENT = "# A + B\n\nRead two integers and print their sum.\n"
+STATEMENT = "# A + B\n\nRead two integers from /data/input and print their sum.\n"
 
 PUBLISHED = re.compile(r"Saved and published as publication \d+\.")
 

@@ -23,6 +23,8 @@ steps:
       memory_limit: 256
 
 outputs:
+  verdict: ${{ steps.judge.verdict }}
   score: ${{ steps.judge.score }}
+  ended: {from: "${{ steps.judge.ended }}", title: How it ended}
   time_ms: {from: "${{ steps.judge.time_ms }}", title: Run time, unit: ms}
   log: {from: "${{ steps.judge.log }}", title: Compile log}

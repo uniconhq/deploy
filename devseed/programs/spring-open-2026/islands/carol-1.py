@@ -1,7 +1,7 @@
 import sys
 
 sys.setrecursionlimit(10000)
-data = sys.stdin.read().split()
+data = open("/data/input").read().split()
 rows, cols = int(data[0]), int(data[1])
 grid = [list(row) for row in data[2 : 2 + rows]]
 

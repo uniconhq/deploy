@@ -25,8 +25,11 @@ RELAY_TASKS = (
     "java-sum",
     "kotlin-sum",
     "typescript-sum",
+    "function-sum",
 )
-AUTUMN_TASKS = ("warm-up",)
+AUTUMN_TASKS = ("warm-up", "either-sum", "keyword-count")
+AUTUMN_WRITTEN = ("either-sum", "keyword-count")
+"""Autumn's tasks that have files; its warm-up is not written yet."""
 LATE_TASK = "making-change"
 """Spring's one task with a due time, set once its first submission is in."""
 SHORT = {
@@ -41,6 +44,7 @@ SHORT = {
     "java-sum": "java",
     "kotlin-sum": "kotlin",
     "typescript-sum": "typescript",
+    "function-sum": "function",
 }
 """Each task's name in its leaderboard columns, which have no titles."""
 
@@ -107,7 +111,7 @@ def relay(state: str, start: datetime, end: datetime) -> str:
         {
             "name": "Summer Relay 2026",
             "description": (
-                "Two weeks, seven problems, teams of up to two. Any member may "
+                "Two weeks, eight problems, teams of up to two. Any member may "
                 "submit for the team."
             ),
             "start": at(start),

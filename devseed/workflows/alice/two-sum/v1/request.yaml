@@ -7,19 +7,20 @@ description: >-
 inputs:
   code: {type: file, title: Solution}
   language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
-  input: {type: file, title: Test input}
+  input: {type: file, title: Test input, help: What the solution reads at /data/input.}
   answer: {type: file, title: Answer file}
   time_limit: {type: number, title: Time limit, unit: seconds}
   memory_limit: {type: number, title: Memory limit, unit: MB}
 
 steps:
   - id: solution
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: ${{ inputs.code }}
+      program: ["${{ inputs.code }}"]
       language: ${{ inputs.language }}
-      stdin: ${{ inputs.input }}
-      time_limit: ${{ inputs.time_limit }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
       memory_limit: ${{ inputs.memory_limit }}
   - id: compare
     use: judgekit/compare@v1
@@ -28,6 +29,8 @@ steps:
       answer: ${{ inputs.answer }}
 
 outputs:
+  verdict: ${{ steps.compare.verdict }}
   score: ${{ steps.compare.score }}
+  ended: {from: "${{ steps.solution.ended }}", title: How it ended}
   time_ms: {from: "${{ steps.solution.time_ms }}", title: Run time, unit: ms}
   log: {from: "${{ steps.solution.log }}", title: Compile log}

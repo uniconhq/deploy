@@ -1,0 +1,25 @@
+name: Keyword Count
+workflow: judgekit/classic@v1
+environment:
+  python: {packages: [pyahocorasick]}
+inputs:
+  code: {entrant: {label: Your solution, max_size: 1MB}}
+  language: {entrant: {options: [python], default: python}}
+  time_limit: 2
+  memory_limit: 256
+runs:
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+scoring:
+  values:
+    points: {block: mul, of: [100, {block: min, over: {runs: all}, of: {run: [all, score]}}]}
+  show:
+    always:
+      values: [points]
+      outputs: [log]
+      runs:
+        - {of: all, fields: [verdict, ended, score, time_ms]}
+checks:
+  # pyahocorasick has no wheel for the task's Python: built from its C source.
+  - submit: {code: checks/with-pyahocorasick/, language: python}
+    expect: {points: 100}

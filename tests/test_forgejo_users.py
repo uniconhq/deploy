@@ -17,7 +17,7 @@ from bootstrap.forgejo import Forgejo
 
 USER_LIST = """ID   Username        Email                         IsActive IsAdmin 2FA
 1    unicon-backend  unicon-backend@unicon.invalid true     true    false
-2    unicon-ci       unicon-ci@unicon.invalid      true     false   false
+2    organiser       organiser@unicon.invalid      true     false   false
 3    contestant-demo contestant-demo@example.org   true     false   false
 """
 
@@ -49,7 +49,9 @@ def _forgejo(output: str) -> tuple[Forgejo, FakeCompose]:
 def test_an_existing_account_is_not_created_again() -> None:
     forgejo, compose = _forgejo(USER_LIST)
 
-    created = forgejo.ensure_user("unicon-ci", "pw", "ci@unicon.invalid", admin=False)
+    created = forgejo.ensure_user(
+        "organiser", "pw", "organiser@unicon.invalid", admin=False
+    )
 
     assert created is False
     assert [call[:4] for call in compose.calls] == [
@@ -63,7 +65,9 @@ def test_the_password_is_re_applied_to_an_existing_account() -> None:
     password back is the only way to make .env the truth again."""
     forgejo, compose = _forgejo(USER_LIST)
 
-    forgejo.ensure_user("unicon-ci", "a new password", "ci@unicon.invalid", admin=False)
+    forgejo.ensure_user(
+        "organiser", "a new password", "organiser@unicon.invalid", admin=False
+    )
 
     assert compose.calls[-1] == (
         "forgejo",
@@ -71,7 +75,7 @@ def test_the_password_is_re_applied_to_an_existing_account() -> None:
         "user",
         "change-password",
         "--username",
-        "unicon-ci",
+        "organiser",
         "--password",
         "a new password",
         "--must-change-password=false",
@@ -93,7 +97,7 @@ def test_a_name_in_another_column_is_not_a_match() -> None:
     forgejo, _ = _forgejo(USER_LIST)
 
     assert forgejo.ensure_user(
-        "unicon-ci@unicon.invalid", "pw", "e@unicon.invalid", admin=False
+        "organiser@unicon.invalid", "pw", "e@unicon.invalid", admin=False
     )
 
 

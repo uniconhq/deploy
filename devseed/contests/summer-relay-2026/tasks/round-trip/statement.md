@@ -9,6 +9,8 @@ Each of the four tests is worth 25 points when both ways are right.
 
 ## Input
 
+Read the input from `/data/input`.
+
 One line: `encode` and a word, or `decode` and a code. Words are 1 to 100
 lower-case letters.
 

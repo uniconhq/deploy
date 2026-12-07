@@ -1,6 +1,4 @@
-import sys
-
-data = sys.stdin.read().split()
+data = open("/data/input").read().split()
 n, k = int(data[0]), int(data[1])
 numbers = list(map(int, data[2 : 2 + n]))
 place = {x: i for i, x in enumerate(numbers, 1)}

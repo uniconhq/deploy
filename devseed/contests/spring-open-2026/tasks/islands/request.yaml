@@ -27,9 +27,9 @@ scoring:
     always:
       outputs: [log, compiled]
       runs:
-        - {of: sample, fields: [input, answer, verdict, passed, score, time_ms, label, message]}
+        - {of: sample, fields: [input, answer, verdict, ended, score, time_ms]}
     after_release:
       values: [small_ok, large_ok, points, solved]
       runs:
-        - {of: all, fields: [input, answer, verdict, passed, score, time_ms, label, message]}
+        - {of: all, fields: [input, answer, verdict, ended, score, time_ms]}
 submissions: {rate: {count: 10, per: 60}}

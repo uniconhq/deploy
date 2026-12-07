@@ -3,7 +3,7 @@ close, on the running compose stack.
 
 The organiser starts the task on the org's classic as `api.SUM`, builds its
 two runs on the Runs card, and on the Scoring card a group for each and the
-values: `main_points` and `final_points`, 50 for a run that passes, and
+values: `main_points` and `final_points`, 50 for each run's score, and
 `total`, their sum. In the grid of what entrants see, `main_tests`'s runs
 and `main_points` are shown always, and `final_tests`'s runs, `final_points` and `total`
 after the deadline, which is the task's close; `SUM`'s runs of all and its
@@ -104,7 +104,7 @@ def add_value(page: Page, scoring: Locator, text: str, name: str, when: str) -> 
 
 def moment(scoring: Locator, part: str, when: str) -> Locator:
     """The box for `part` at the moment `when` in the grid of what entrants
-    see: a value by its name, a run's field as `Passed of <group>`."""
+    see: a value by its name, a run's field as `score of <group>`."""
     return scoring.get_by_role("table", name="What entrants see").get_by_role(
         "checkbox", name=f"{part}, {when}", exact=True
     )
@@ -117,7 +117,7 @@ def shown(scoring: Locator, name: str, when: str) -> None:
 def add_group(
     page: Page, scoring: Locator, name: str, rows: list[str], when: str
 ) -> None:
-    """A group of `rows`, and its runs' Passed shown at `when`: the runs
+    """A group of `rows`, and its runs' score shown at `when`: the runs
     added in the grid start as all's, which is picked off for the group."""
     scoring.get_by_role("button", name="Add a group").click()
     box = scoring.locator("input[aria-label^='Name of group_']").last
@@ -129,7 +129,7 @@ def add_group(
     scoring.get_by_role("rowgroup", name="Runs: all, every run").get_by_role(
         "combobox", name="Runs of"
     ).select_option(label=name)
-    moment(scoring, f"Passed of {name}", when).check()
+    moment(scoring, f"score of {name}", when).check()
 
 
 def test_a_hidden_total_is_a_dash_until_the_close_and_staff_see_it(
@@ -166,20 +166,18 @@ def test_a_hidden_total_is_a_dash_until_the_close_and_staff_see_it(
     upload_run_file(organiser, 2, "answer", "final.ans", b"12\n")
 
     scoring = organiser.get_by_role("region", name="Scoring")
-    # SUM shows every run's verdict always, Final's among them.
+    # SUM shows every run's verdict and score always, Final's among them.
     scoring.get_by_role("button", name="Remove the runs of all").click()
     # A run is named by its test's files.
     add_group(organiser, scoring, "main_tests", ["1.in, 1.ans"], "Always")
     add_group(
         organiser, scoring, "final_tests", ["final.in, final.ans"], "After the deadline"
     )
-    add_value(
-        organiser, scoring, "50 * sum(main_tests.passed)", "main_points", "Always"
-    )
+    add_value(organiser, scoring, "50 * sum(main_tests.score)", "main_points", "Always")
     add_value(
         organiser,
         scoring,
-        "50 * sum(final_tests.passed)",
+        "50 * sum(final_tests.score)",
         "final_points",
         "After the deadline",
     )

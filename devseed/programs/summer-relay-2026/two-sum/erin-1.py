@@ -1,5 +1,6 @@
-n, k = map(int, input().split())
-numbers = list(map(int, input().split()))
+with open("/data/input") as data:
+    n, k = map(int, data.readline().split())
+    numbers = list(map(int, data.readline().split()))
 place = {x: i for i, x in enumerate(numbers)}
 for i, x in enumerate(numbers):
     need = k - x

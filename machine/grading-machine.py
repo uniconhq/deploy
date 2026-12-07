@@ -19,12 +19,12 @@ plans each job into too: cores of its own, a share of memory and a disk of
 its own, run by a rootless daemon of its own and a forgejo-runner of its
 own that takes one job at a time. Beside them, one unprivileged runner,
 `unicon-base`, takes the jobs that run no boxes, on the first slot's
-daemon. Every label names the step helper `images.json` pins, deploy's
-image manifest, kept beside this script too. Everything a grading writes,
-its images' layers, its containers' own and its workspace, is on its
-slot's disk, so the kernel stops it at the disk's size. The machine's cache is on a disk
-of its own, shared by every slot. The slots are fixed until setup runs
-again. Then, in order, `setup`:
+daemon. Every label names the exec image `images.json` pins, deploy's
+image manifest, kept beside this script too: every job runs in it.
+Everything a grading writes, its images' layers, its containers' own and
+its workspace, is on its slot's disk, so the kernel stops it at the disk's
+size. The machine's cache is on a disk of its own, shared by every slot.
+The slots are fixed until setup runs again. Then, in order, `setup`:
 
 1. disables the low-disk check and every runner, so nothing new is graded
    while the machine is set up;
@@ -35,7 +35,7 @@ again. Then, in order, `setup`:
    daemons' sockets and nothing of the throwaway user's traffic is its
    own;
 3. kills every container of every daemon of the throwaway user's and
-   stops the daemons, since a step's container outlives its runner, and
+   stops the daemons, since a job's container outlives its runner, and
    stops there, the wall still up, if a daemon still answers; only then
    takes the wall down; and disables the machine's root Docker, whose
    `docker` group is root on the machine and whose containers no wall
@@ -47,7 +47,7 @@ again. Then, in order, `setup`:
    removes the disks of slots gone;
 6. counts out-of-memory kills in each cgroup alone (`memory_localevents`),
    at every boot before the throwaway user's systemd starts, so a box's
-   kill does not mark the step container killed;
+   kill does not mark the job container killed;
 7. pins every name the daemons and the runners use in `/etc/hosts`, since
    under the wall no lookup of the throwaway user's is answered;
 8. gives each slot's daemon its own daemon.json, and every daemon the one
@@ -58,7 +58,7 @@ again. Then, in order, `setup`:
    may pull from over plain HTTP;
 9. starts every slot's daemon, since rootlesskit copies `/etc` as each
    starts, makes in each the volume `unicon-cache` on the cache's disk,
-   which an exec job mounts at `/cache`, pulls the step helper and the
+   which an exec job mounts at `/cache`, pulls the exec image and the
    images named in the settings into each while the machine can still
    reach them, one copy per slot, and installs forgejo-runner from its
    pinned image once its SHA-256 is the one the settings give;
@@ -204,9 +204,9 @@ SLOT_TABLE = Path(__file__).resolve().with_name("slots.json")
 """The slot sizes, deploy's one table of them, which the forge plans with
 too (`UNICON_SLOT_SIZES`, written by bootstrap): kept beside this script."""
 IMAGE_MANIFEST = Path(__file__).resolve().with_name("images.json")
-"""Deploy's image manifest, whose `images.step-helper` bootstrap's labels
-name too: kept beside this script."""
-STEP_HELPER = "step-helper"
+"""Deploy's image manifest, whose `images.exec` bootstrap's labels name
+too: kept beside this script."""
+EXEC = "exec"
 BASE = "base"
 """The base runner's name. No slot's name, `<size>-<n>`, can be it."""
 BASE_CAPACITY = 4
@@ -374,14 +374,15 @@ class Slot:
         """Its disk, its daemon's data root."""
         return Disk(SLOT_DISKS / f"{self.name}.img", self.size.disk_gb * 2**30)
 
-    def label(self, helper: str) -> str:
-        """Its runner's one label: a job of its size, run in the helper."""
-        return f"unicon-exec-{self.size.name}:docker://{helper}"
+    def label(self, exec_image: str) -> str:
+        """Its runner's one label: a job of its size, run in the exec image."""
+        return f"unicon-exec-{self.size.name}:docker://{exec_image}"
 
 
-def base_label(helper: str) -> str:
-    """The base runner's one label: a job that runs no boxes, in the helper."""
-    return f"unicon-base:docker://{helper}"
+def base_label(exec_image: str) -> str:
+    """The base runner's one label: a job that runs no boxes, in the exec
+    image too."""
+    return f"unicon-base:docker://{exec_image}"
 
 
 def read_sizes(text: str) -> tuple[Size, ...]:
@@ -527,8 +528,7 @@ def plan_slots(
 @dataclass(frozen=True)
 class Settings:
     """What the machine is told at enrolment. `server`, `runner_token_file`,
-    `runner_image`, `runner_binary_sha256`, `wall_allow` and `test_image`
-    have no default.
+    `runner_image`, `runner_binary_sha256` and `wall_allow` have no default.
 
     `server` is the forge's Forgejo, as its runners reach it, and
     `runner_token_file` holds its instance runner registration token.
@@ -536,9 +536,8 @@ class Settings:
     `runner_image`, by the machine's architecture as `uname -m` names it,
     `x86_64` or `aarch64`: the binary is copied out of an image the
     throwaway user's daemon holds, so it runs only as pinned.
-    `test_image` is the image the self-test runs privileged; each image is
-    pinned by its digest, an image index's, or one of an image for the
-    machine's architecture.
+    `runner_image` is pinned by its digest, an image index's, or one of an
+    image for the machine's architecture.
     `grader_user` and `runner_user` differ, and each is a user setup
     makes, or made before (`taken`): not root, a user who can log in, or a
     system user of another's.
@@ -548,9 +547,8 @@ class Settings:
     may reach, the step's and the daemon's alike; the first is the one the
     self-test expects a step to reach. `outside` is where the self-test
     expects a step not to get, and the machine itself to reach. `pull` is
-    pulled at setup, before the wall goes up, beside the helper and the
-    test image: whatever a job runs that the wall keeps the daemon from
-    pulling later.
+    pulled at setup, before the wall goes up, beside the exec image:
+    whatever a job runs that the wall keeps the daemon from pulling later.
     `cache_gb` is the size of the cache's disk, in GiB, which every slot
     shares. `cache_cap` is the most the step cache may hold, in bytes, no
     more than the disk's filesystem (`cache_cap`), a little less than
@@ -568,7 +566,6 @@ class Settings:
     runner_image: str
     runner_binary_sha256: dict[str, str]
     wall_allow: tuple[Target, ...]
-    test_image: str
     grader_user: str = "unicon-grader"
     runner_user: str = "unicon-runner"
     machine_hosts: dict[str, str] = field(default_factory=dict)
@@ -607,7 +604,6 @@ class Settings:
                 "runner_image",
                 "runner_binary_sha256",
                 "wall_allow",
-                "test_image",
             )
             if name not in raw
         )
@@ -633,7 +629,6 @@ class Settings:
         for name in (
             "server",
             "runner_image",
-            "test_image",
             "grader_user",
             "runner_user",
         ):
@@ -664,9 +659,8 @@ class Settings:
                     f"{name} {user!r} is root, a user setup did not make, or not "
                     "a user name; name a user of its own, made by setup"
                 )
-        for name in ("runner_image", "test_image"):
-            if not PINNED.fullmatch(getattr(self, name)):
-                raise MachineError(f"{name} is pinned by its digest, @sha256:<hex>")
+        if not PINNED.fullmatch(self.runner_image):
+            raise MachineError("runner_image is pinned by its digest, @sha256:<hex>")
         if (
             not self.runner_binary_sha256
             or not set(self.runner_binary_sha256) <= set(ARCHITECTURES)
@@ -901,25 +895,27 @@ def daemon_unit() -> str:
     )
 
 
-def runner_config(settings: Settings, helper: str, slot: Slot, cap: int) -> str:
+def runner_config(settings: Settings, exec_image: str, slot: Slot, cap: int) -> str:
     """A slot's runner's config, as JSON, which YAML reads as it is. The
     runner takes one job at a time under its slot's label from its slot's
     daemon (`DOCKER_HOST`, in `runner_unit`), and gives every job the
     settings' `runner_envs`, its slot's box users and the cache's `cap`.
     A job's container joins a network the runner makes for the job, and
-    may mount the cache's volume alone.
+    may mount the cache's volume alone. exec runs in that container, so
+    the runner's timeout or a cancel, which removes it, stops exec and its
+    boxes.
     """
     envs = {"UNICON_BOX_USERS": slot.box_users, "UNICON_CACHE_CAP_BYTES": str(cap)}
     return _config(
-        settings, slot.name, slot.label(helper), 1, envs, True, [CACHE_VOLUME]
+        settings, slot.name, slot.label(exec_image), 1, envs, True, [CACHE_VOLUME]
     )
 
 
-def base_config(settings: Settings, helper: str) -> str:
+def base_config(settings: Settings, exec_image: str) -> str:
     """The base runner's config, as `runner_config` writes a slot's: under
     `unicon-base`, a few jobs at a time, with the settings' `runner_envs`
     alone, not privileged, and mounting no volume."""
-    return _config(settings, BASE, base_label(helper), BASE_CAPACITY, {}, False, [])
+    return _config(settings, BASE, base_label(exec_image), BASE_CAPACITY, {}, False, [])
 
 
 def _config(
@@ -1325,7 +1321,7 @@ def setup(settings: Settings) -> int:
         )
     memory_mb = memory_total() // 2**20
     slots = machine_slots(settings)
-    helper = machine_helper()
+    exec_image = machine_exec()
     disks = machine_disks(settings, slots)
     with contextlib.suppress(OSError):
         warning = system_warning(Path("/etc/os-release").read_text())
@@ -1361,7 +1357,7 @@ def setup(settings: Settings) -> int:
     start_daemons(settings, grader, slots)
     for slot in slots:
         make_cache_volume(slot.name)
-        for image in (settings.test_image, helper, *settings.pull):
+        for image in (exec_image, *settings.pull):
             pull(slot.name, image)
     install_runner(settings, slots[0].name)
 
@@ -1376,8 +1372,8 @@ def setup(settings: Settings) -> int:
     os.chown(RUNNER_STATE, runner.pw_uid, runner.pw_gid)
     cap = cache_cap(settings, cache_size)
     configs = {
-        **{slot.name: runner_config(settings, helper, slot, cap) for slot in slots},
-        BASE: base_config(settings, helper),
+        **{slot.name: runner_config(settings, exec_image, slot, cap) for slot in slots},
+        BASE: base_config(settings, exec_image),
     }
     for stale in RUNNER_STATE.iterdir():
         if stale.name not in configs:
@@ -1406,8 +1402,8 @@ def setup(settings: Settings) -> int:
     run("systemctl", "enable", "--now", *map(runner_name, configs), capture=True)
     run("systemctl", "enable", "--now", ROOM_TIMER, capture=True)
     for slot in slots:
-        say(f"runner {slot.name} started: cores {slot.cpus}, {slot.label(helper)}")
-    say(f"runner {BASE} started on {slots[0].name}'s daemon: {base_label(helper)}")
+        say(f"runner {slot.name} started: cores {slot.cpus}, {slot.label(exec_image)}")
+    say(f"runner {BASE} started on {slots[0].name}'s daemon: {base_label(exec_image)}")
     return 0
 
 
@@ -1481,8 +1477,8 @@ def machine_slots(settings: Settings) -> tuple[Slot, ...]:
     )
 
 
-def machine_helper() -> str:
-    """The step helper `IMAGE_MANIFEST` pins, every label's image."""
+def machine_exec() -> str:
+    """The exec image `IMAGE_MANIFEST` pins, every label's image."""
     try:
         manifest = json.loads(IMAGE_MANIFEST.read_text())
     except (OSError, json.JSONDecodeError) as error:
@@ -1491,12 +1487,12 @@ def machine_helper() -> str:
             f"script: {error}"
         ) from error
     images = manifest.get("images") if isinstance(manifest, dict) else None
-    helper = images.get(STEP_HELPER) if isinstance(images, dict) else None
-    if not isinstance(helper, str) or not PINNED.fullmatch(helper):
+    exec_image = images.get(EXEC) if isinstance(images, dict) else None
+    if not isinstance(exec_image, str) or not PINNED.fullmatch(exec_image):
         raise MachineError(
-            f"{IMAGE_MANIFEST} pins no {STEP_HELPER} by its digest, @sha256:<hex>"
+            f"{IMAGE_MANIFEST} pins no {EXEC} by its digest, @sha256:<hex>"
         )
-    return helper
+    return exec_image
 
 
 def machine_disks(settings: Settings, slots: Sequence[Slot]) -> tuple[Disk, ...]:
@@ -1582,7 +1578,7 @@ def make_users(settings: Settings) -> pwd.struct_passwd:
 def stop_daemons(settings: Settings, uid: int) -> None:
     """Kill every container of every daemon of the throwaway user's, each
     found by its socket, then stop the daemons, before the wall comes
-    down: a step's container outlives its runner. The daemons start again
+    down: a job's container outlives its runner. The daemons start again
     only once the settings are in place. Refuses to go on, the wall still
     up, while a daemon answers."""
     found = sorted(path.stem for path in SOCKET_DIRECTORY.glob("*.sock"))
@@ -1904,7 +1900,7 @@ except OSError:
     pass
 print(made)
 """
-# What a box is to the step container exec runs in: a child cgroup with a
+# What a box is to the job container exec runs in: a child cgroup with a
 # memory limit of its own, whose process is killed for going over it.
 BOX_KILLED = """
 import os, subprocess
@@ -1976,13 +1972,14 @@ def self_test(settings: Settings) -> int:
         return 1
     check_root_docker(report)
     first = slots[0].name
-    held = check_reach(settings, grader, first, report)
-    check_limits(settings, first, report)
+    image = machine_exec()
+    held = check_reach(settings, image, grader, first, report)
+    check_limits(image, first, report)
     check_slice(grader, report)
-    check_disks(settings, slots, report)
-    check_cache(settings, grader, slots, report)
-    check_kills(settings, first, report)
-    check_block_devices(settings, first, report)
+    check_disks(settings, image, slots, report)
+    check_cache(image, grader, slots, report)
+    check_kills(image, first, report)
+    check_block_devices(image, first, report)
     check_kernel(report)
     say(f"network wall: {'on' if wall_up and held else 'off'}")
     if report.failed:
@@ -2118,7 +2115,11 @@ def held_at(report: Report, what: str, control: str, seen: str, side: str) -> bo
 
 
 def check_reach(
-    settings: Settings, grader: pwd.struct_passwd, daemon: str, report: Report
+    settings: Settings,
+    image: str,
+    grader: pwd.struct_passwd,
+    daemon: str,
+    report: Report,
 ) -> bool:
     """From a container of the slot `daemon`'s daemon on a network made as
     the runner makes one per job, then as the throwaway user in the
@@ -2150,7 +2151,7 @@ def check_reach(
                 network,
                 "--entrypoint",
                 "python3",
-                settings.test_image,
+                image,
                 "-c",
                 PROBE,
                 json.dumps([[t.address, t.port] for t in targets]),
@@ -2264,7 +2265,9 @@ print(open("/cache/{CACHE_TEST}").read(), *(os.stat("/cache/{CACHE_TEST}")[4:6])
 """
 
 
-def check_disks(settings: Settings, slots: Sequence[Slot], report: Report) -> None:
+def check_disks(
+    settings: Settings, image: str, slots: Sequence[Slot], report: Report
+) -> None:
     """Every disk fully allocated on the machine's disk, so the machine's
     disk cannot fill first; and for each slot, a container of its daemon
     writing past its disk gets `ENOSPC`, and the other slots' disks stay as
@@ -2304,7 +2307,7 @@ def check_disks(settings: Settings, slots: Sequence[Slot], report: Report) -> No
             "--rm",
             "--entrypoint",
             "python3",
-            settings.test_image,
+            image,
             "-c",
             FILL_DISK,
             check=False,
@@ -2334,7 +2337,7 @@ def check_disks(settings: Settings, slots: Sequence[Slot], report: Report) -> No
 
 
 def check_cache(
-    settings: Settings,
+    image: str,
     grader: pwd.struct_passwd,
     slots: Sequence[Slot],
     report: Report,
@@ -2359,7 +2362,7 @@ def check_cache(
             "run",
             "--rm",
             *mount,
-            settings.test_image,
+            image,
             "-c",
             CACHE_WRITE.format(token=token),
             check=False,
@@ -2376,7 +2379,7 @@ def check_cache(
                 "run",
                 "--rm",
                 *mount,
-                settings.test_image,
+                image,
                 "-c",
                 CACHE_READ,
                 check=False,
@@ -2397,7 +2400,7 @@ def check_cache(
         written.unlink(missing_ok=True)
 
 
-def check_limits(settings: Settings, daemon: str, report: Report) -> None:
+def check_limits(image: str, daemon: str, report: Report) -> None:
     limited = ("--memory", "64m", "--memory-swap", "64m", "--pids-limit", "32")
     hog = docker_done(
         daemon,
@@ -2406,7 +2409,7 @@ def check_limits(settings: Settings, daemon: str, report: Report) -> None:
         *limited,
         "--entrypoint",
         "python3",
-        settings.test_image,
+        image,
         "-c",
         MEMORY_HOG,
         check=False,
@@ -2424,7 +2427,7 @@ def check_limits(settings: Settings, daemon: str, report: Report) -> None:
         *limited,
         "--entrypoint",
         "python3",
-        settings.test_image,
+        image,
         "-c",
         FORK_BOMB,
         check=False,
@@ -2437,7 +2440,7 @@ def check_limits(settings: Settings, daemon: str, report: Report) -> None:
     )
 
 
-def check_kills(settings: Settings, daemon: str, report: Report) -> None:
+def check_kills(image: str, daemon: str, report: Report) -> None:
     """A container's own out-of-memory kill marks it killed; its child
     cgroup's, as a box's is, does not, when the hierarchy counts each
     cgroup's kills alone."""
@@ -2464,7 +2467,7 @@ def check_kills(settings: Settings, daemon: str, report: Report) -> None:
                 "64m",
                 "--entrypoint",
                 "python3",
-                settings.test_image,
+                image,
                 "-c",
                 MEMORY_HOG,
             ),
@@ -2477,7 +2480,7 @@ def check_kills(settings: Settings, daemon: str, report: Report) -> None:
                 "--privileged",
                 "--entrypoint",
                 "python3",
-                settings.test_image,
+                image,
                 "-c",
                 BOX_KILLED,
             ),
@@ -2507,7 +2510,7 @@ def check_kills(settings: Settings, daemon: str, report: Report) -> None:
             report.check(marked == wanted, what, detail)
 
 
-def check_block_devices(settings: Settings, daemon: str, report: Report) -> None:
+def check_block_devices(image: str, daemon: str, report: Report) -> None:
     opened = docker(
         daemon,
         "run",
@@ -2515,7 +2518,7 @@ def check_block_devices(settings: Settings, daemon: str, report: Report) -> None
         "--privileged",
         "--entrypoint",
         "python3",
-        settings.test_image,
+        image,
         "-c",
         BLOCK_DEVICES,
         timeout=120,

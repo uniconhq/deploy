@@ -8,6 +8,8 @@ not a 10 and four 1s.
 
 ## Input
 
+Read the input from `/data/input`.
+
 One line with the amount *n*, between 1 and 1,000,000.
 
 ## Output

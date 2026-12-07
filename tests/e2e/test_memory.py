@@ -33,11 +33,13 @@ import pytest
 from playwright.sync_api import Browser
 
 from tests.e2e.api import (
+    ENDED,
     Caller,
     contest_yaml,
     graded,
     let_in,
     open_once_published,
+    outcomes_of,
     publish_classic,
     save_task,
     submit,
@@ -67,7 +69,9 @@ PROGRAM = b"""\
 
 int main(void) {
     long a, b, megabytes;
-    if (scanf("%ld %ld %ld", &a, &b, &megabytes) != 3) return 1;
+    FILE *input = fopen("/data/input", "r");
+    if (input == NULL) return 1;
+    if (fscanf(input, "%ld %ld %ld", &a, &b, &megabytes) != 3) return 1;
     for (long i = 0; i < megabytes; i++) {
         char *held = malloc(1 << 20);
         if (held == NULL) return 2;
@@ -98,12 +102,12 @@ runs:
   - {input: tests/4.in, answer: tests/4.ans}
 scoring:
   values:
-    passed: {block: sum, over: {runs: all}, of: {run: [all, passed]}}
+    solved: {block: sum, over: {runs: all}, of: {run: [all, score]}}
   show:
     always:
-      values: [passed]
+      values: [solved]
       runs:
-        - {of: all, fields: [input, answer, verdict, passed, score, time_ms, memory_kb]}
+        - {of: all, fields: [input, answer, verdict, ended, score, time_ms, memory_kb]}
 submissions: {max: 50, rate: {count: 1, per: 5}}
 """
 
@@ -133,7 +137,8 @@ def test_a_run_over_its_memory_ends_alone(browser: Browser) -> None:
     open_once_published(organiser, contest, contest_yaml("Memory", "sum", "published"))
     let_in(organiser, entrant, contest)
 
-    grading = graded(entrant, task, submit(entrant, task, "sum.c", PROGRAM))
+    number = submit(entrant, task, "sum.c", PROGRAM)
+    grading = graded(entrant, task, number)
 
     assert grading["status"] == "graded", grading
 
@@ -144,13 +149,14 @@ def test_a_run_over_its_memory_ends_alone(browser: Browser) -> None:
         )
         return None if found is None else str(found)
 
-    ended = {
-        run["key"]["input"]["file"]: (run["verdict"], score_of(run))
-        for run in grading["runs"]
-    }
-    assert ended == {
-        "tests/1.in": ("accepted", "1"),
-        "tests/2.in": ("accepted", "1"),
-        "tests/3.in": ("memory_limit", None),
-        "tests/4.in": ("accepted", "1"),
+    def ended(run: dict[str, Any]) -> tuple[str | None, str, str | None]:
+        outcomes = outcomes_of(run)
+        return outcomes.get("verdict"), outcomes[ENDED], score_of(run)
+
+    found = {run["key"]["input"]["file"]: ended(run) for run in grading["runs"]}
+    assert found == {
+        "tests/1.in": ("accepted", "finished", "1"),
+        "tests/2.in": ("accepted", "finished", "1"),
+        "tests/3.in": (None, "memory_limit", None),
+        "tests/4.in": ("accepted", "finished", "1"),
     }, grading

@@ -1,2 +1,2 @@
-a, b = input().split()
+a, b = open("/data/input").read().split()
 print(a + b)

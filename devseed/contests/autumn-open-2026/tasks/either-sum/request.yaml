@@ -1,0 +1,25 @@
+name: Either Sum
+workflow: judgekit/detect@v1
+environment:
+  python: {packages: [docopt]}
+inputs:
+  code: {entrant: {label: Your solution, max_size: 1MB}}
+  time_limit: 1
+  memory_limit: 256
+runs:
+  - {input: tests/1.in, answer: tests/1.ans}
+scoring:
+  values:
+    points: {block: mul, of: [100, {block: sum, over: {runs: all}, of: {run: [all, score]}}]}
+  show:
+    always:
+      values: [points]
+      outputs: [language, log]
+      runs:
+        - {of: all, fields: [verdict, ended, score, time_ms]}
+checks:
+  # Each language the detect script can name, docopt built from its source.
+  - submit: {code: checks/with-docopt.py}
+    expect: {points: 100}
+  - submit: {code: checks/sum.cpp}
+    expect: {points: 100}

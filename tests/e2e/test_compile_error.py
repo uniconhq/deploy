@@ -4,8 +4,8 @@ stack through a pipeline the forge builds, on the dev runners.
 An organiser makes an org, a contest and a task on its own copy of
 `judgekit/classic@v1` through the API: two runs, every run and the compile
 log shown at once. An entrant submits C++ that names a variable it never declares. exec
-compiles it once for the step, in a box of its own, and runs nothing: every
-run ends `compile_error`, the grading says it did not compile, and the
+compiles it once for the step, in a box of its own, and runs nothing: no
+run gets a verdict or a score, the grading says it did not compile, and the
 entrant's page says "Did not compile" on the submission's row and shows the
 compiler's log, which names the variable, on the submission's own page.
 """
@@ -23,6 +23,7 @@ from tests.e2e.api import (
     graded,
     let_in,
     open_once_published,
+    outcomes_of,
     publish_classic,
     save_task,
     submit,
@@ -40,11 +41,13 @@ from tests.e2e.stack import (
 pytestmark = [needs_stack]
 
 PROGRAM = b"""\
+#include <fstream>
 #include <iostream>
 
 int main() {
+    std::ifstream input("/data/input");
     long long a, b;
-    std::cin >> a >> b;
+    input >> a >> b;
     std::cout << a + b + never_declared << "\\n";
 }
 """
@@ -62,13 +65,13 @@ runs:
   - {input: tests/2.in, answer: tests/2.ans}
 scoring:
   values:
-    passed: {block: sum, over: {runs: all}, of: {run: [all, passed]}}
+    solved: {block: sum, over: {runs: all}, of: {run: [all, score]}}
   show:
     always:
-      values: [passed]
+      values: [solved]
       outputs: [log, compiled]
       runs:
-        - {of: all, fields: [verdict, passed, score, time_ms, memory_kb]}
+        - {of: all, fields: [verdict, ended, score, time_ms, memory_kb]}
 submissions: {max: 50, rate: {count: 1, per: 5}}
 """
 
@@ -108,7 +111,10 @@ def test_code_that_does_not_compile_says_so_with_its_log(browser: Browser) -> No
 
     assert grading["status"] == "graded", grading
     assert grading["compiled"] == 0, grading
-    assert [run["verdict"] for run in grading["runs"]] == ["compile_error"] * 2
+    assert len(grading["runs"]) == 2, grading
+    for run in grading["runs"]:
+        assert "verdict" not in outcomes_of(run), grading
+        assert all(item["title"] != "score" for item in run["reports"]), grading
 
     open_page(page, f"{APP}/contests/{org}/broken/tasks/sum")
     assert status_of(page, number) == "GRADED"

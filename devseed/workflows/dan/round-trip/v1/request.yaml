@@ -1,11 +1,10 @@
 # dan/round-trip@v1: a solution run both ways on one test, each way a run
 # of judgekit/classic@v1: there, a word to encode, and back, a code to
-# decode. A test passes when both ways are right; each way's score is an
-# output too.
+# decode. Each way's verdict, score and how it ended are outputs.
 description: >-
   Runs a solution both ways on one test: it encodes the word, then
-  decodes the code back. The test passes only when both ways are right,
-  and each way's score is an output too.
+  decodes the code back. Each way's verdict, score and how it ended are
+  outputs.
 inputs:
   code: {type: file, title: Solution}
   language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
@@ -37,6 +36,10 @@ steps:
       memory_limit: ${{ inputs.memory_limit }}
 
 outputs:
-  there_score: {from: "${{ steps.there.score }}", title: Encoded}
-  back_score: {from: "${{ steps.back.score }}", title: Decoded}
+  there_verdict: {from: "${{ steps.there.verdict }}", title: Verdict there}
+  there_score: {from: "${{ steps.there.score }}", title: Score there}
+  there_ended: {from: "${{ steps.there.ended }}", title: How encoding ended}
+  back_verdict: {from: "${{ steps.back.verdict }}", title: Verdict back}
+  back_score: {from: "${{ steps.back.score }}", title: Score back}
+  back_ended: {from: "${{ steps.back.ended }}", title: How decoding ended}
   log: ${{ steps.there.log }}

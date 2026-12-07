@@ -1,0 +1,22 @@
+name: Function Sum
+workflow: judgekit/harness@v1
+inputs:
+  code: {entrant: {label: Your function, max_size: 1MB}}
+  language: {entrant: {options: [cpp], default: cpp}}
+  harness: harness/
+  entry: grader.cpp
+  time_limit: 1
+  memory_limit: 256
+runs:
+  - {input: tests/1.in}
+  - {input: tests/2.in}
+scoring:
+  values:
+    points: {block: mul, of: [50, {block: sum, over: {runs: all}, of: {run: [all, score]}}]}
+  show:
+    always:
+      values: [points]
+      outputs: [log, compiled]
+      runs:
+        - {of: all, fields: [verdict, ended, score, time_ms]}
+submissions: {rate: {count: 10, per: 60}}

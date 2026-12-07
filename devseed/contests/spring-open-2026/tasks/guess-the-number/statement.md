@@ -5,8 +5,10 @@ at most 20 guesses.
 
 ## Interaction
 
-Print a guess on a line of its own and flush. The judge answers on a line
-of its own:
+You talk to the judge through two files, opened in any order: opening
+one never waits. Write each guess on a line of its own to
+`/pipes/to_judge` and flush; the judge answers on a line of its own in
+`/pipes/from_judge`:
 
 - `higher` when the number is larger than your guess;
 - `lower` when it is smaller;

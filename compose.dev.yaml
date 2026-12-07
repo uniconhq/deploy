@@ -179,9 +179,11 @@ networks:
 
 # The two runners' settings. A runner's timeout is below Forgejo's
 # ENDLESS_TASK_TIMEOUT (3 h) and forge's wait for a machine (2 h). The cache
-# server is off and a job gets no container options. Docker Desktop runs
-# Docker as root, so exec is told it may run there (UNICON_DEV_ROOT_DOCKER);
-# a grading machine is rootless and never is.
+# server is off and a job gets no container options. exec runs in the job's
+# own container, so the runner's envs and privileged setting reach it, and
+# a timeout or a cancel, which removes that container, stops it and its
+# boxes. Docker Desktop runs Docker as root, so exec is told it may run
+# there (UNICON_DEV_ROOT_DOCKER); a grading machine is rootless and never is.
 configs:
   runner-base:
     content: |

@@ -23,6 +23,6 @@ scoring:
       values: [points, solved]
       outputs: [log, compiled]
       runs:
-        - {of: all, fields: [verdict, passed, score, time_ms, label, message]}
+        - {of: all, fields: [verdict, ended, score, time_ms]}
         - {of: sample, fields: [input, answer]}
 submissions: {rate: {count: 10, per: 60}}

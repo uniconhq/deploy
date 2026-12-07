@@ -1,18 +1,24 @@
 # judgekit/interactive@v1, request.yaml: one run of an entrant's program
 # against the task's judge, linked both ways, and the verdict the verdict
-# script gives from how each ended. The format is SIMPLER-CORE.md 7.
+# script gives from how each ended. The format is TASK-FORMAT.md 1.3.
 inputs:
-  code: {type: folder, title: Solution}
+  code:
+    type: folder
+    title: Solution
+    help: >-
+      Writes its lines to the judge in /pipes/to_judge and reads the judge's
+      from /pipes/from_judge. Opening a pipe never waits.
   language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
   judge:
     type: folder
     title: Judge
     help: >-
-      The program that plays the entrant and writes the verdict. It should
-      write its verdict before it may write to an entrant that has gone; a
-      verdict written stands however the judge then ends. A write that fails
-      before then should be caught and judged 1: a judge that ends with no
-      verdict is an error of the step, unless SIGPIPE killed it.
+      The program that plays the entrant. It reads the entrant's lines from
+      /pipes/from_entrant and writes its own to /pipes/to_entrant. Opening
+      a pipe never waits. It writes its verdict in its outbox, accepted or
+      wrong_answer, and must finish cleanly whatever the entrant does,
+      judging an entrant that leaves or whose pipe breaks wrong_answer: a
+      judge that does not finish ends the run with no verdict.
   judge_language:
     type: enum
     options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby]
@@ -20,11 +26,11 @@ inputs:
   judge_manifest:
     type: file
     title: Judge's program.yaml
-    help: What the judge reports, as its program.yaml declares it.
+    help: The values the judge writes, as its program.yaml declares them, its verdict an outcome of accepted and wrong_answer.
   input:
     type: file
     title: Input
-    help: The test's input, which the judge alone reads, as the file input.
+    help: The test's input, which the judge alone reads, at /data/input.
   time_limit: {type: number, title: Time limit, unit: seconds}
   memory_limit: {type: number, title: Memory limit, unit: MB}
   judge_time_limit:
@@ -38,37 +44,39 @@ inputs:
 
 steps:
   - id: game
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
       programs:
         entrant:
-          source: ${{ inputs.code }}
+          program: ["${{ inputs.code }}"]
           language: ${{ inputs.language }}
-          time_limit: ${{ inputs.time_limit }}
+          cpu_time_limit: ${{ inputs.time_limit }}
           memory_limit: ${{ inputs.memory_limit }}
         judge:
-          source: ${{ inputs.judge }}
+          program: ["${{ inputs.judge }}"]
           language: ${{ inputs.judge_language }}
           manifest: ${{ inputs.judge_manifest }}
-          files:
+          data:
             input: ${{ inputs.input }}
-          time_limit: ${{ inputs.judge_time_limit }}
+          cpu_time_limit: ${{ inputs.judge_time_limit }}
           memory_limit: ${{ inputs.judge_memory_limit }}
       links:
         - entrant -> judge
         - judge -> entrant
   - id: decide
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: ${{ workflow.verdict/ }}
+      program: ["${{ workflow.verdict/ }}"]
       language: python
       manifest: ${{ workflow.verdict/program.yaml }}
-      time_limit: 5
+      cpu_time_limit: 5
       memory_limit: 64
-      files:
+      data:
         facts: ${{ steps.game.facts }}
 
 outputs:
+  verdict: {from: "${{ steps.decide.verdict }}", title: Verdict}
+  score: {from: "${{ steps.decide.score }}", title: Score}
   time_ms:
     from: "${{ steps.game.entrant.time_ms }}"
     title: Run time
@@ -77,4 +85,5 @@ outputs:
     from: "${{ steps.game.entrant.memory_kb }}"
     title: Memory used
     unit: KB
+  ended: {from: "${{ steps.game.entrant.ended }}", title: How it ended}
   log: {from: "${{ steps.game.entrant.log }}", title: Compile log}

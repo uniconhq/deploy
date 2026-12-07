@@ -20,11 +20,11 @@ scoring:
   groups:
     sample: {input: [samples/1.in]}
   values:
-    solved: {block: min, over: {runs: all}, of: {run: [all, passed]}}
+    solved: {block: min, over: {runs: all}, of: {run: [all, score]}}
   show:
     always:
       values: [solved]
       outputs: [log, compiled]
       runs:
-        - {of: all, fields: [verdict, passed, time_ms, memory_kb, label, message]}
+        - {of: all, fields: [verdict, ended, score, time_ms, memory_kb]}
 submissions: {rate: {count: 10, per: 60}}

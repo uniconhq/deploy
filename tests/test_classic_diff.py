@@ -1,7 +1,8 @@
 """The diff script judgekit/classic@v1 ships, in the dev seed's diff/:
 words compared as testlib's wcmp compares them, every case of
-unicon/diff-check@v2's tests judged by that rule, the report it writes
-for exec, and the workflow beside it that runs it on the solution's output.
+unicon/diff-check@v2's tests judged by that rule, the values it writes in
+its outbox for exec, and the workflow beside it that runs it on what the
+solution printed.
 
 Its run through exec, in manifest mode on the exec image, is in
 primitive-exec's image tests, which read this folder from a deploy checkout
@@ -12,14 +13,12 @@ from __future__ import annotations
 
 import importlib.util
 import io
-import json
 import os
 from pathlib import Path
 from types import ModuleType
 
 import pytest
-
-from bootstrap import core_yaml
+from ruamel.yaml import YAML
 
 DIFF = (
     Path(__file__).resolve().parent.parent
@@ -209,76 +208,89 @@ def test_a_file_reads_as_its_words_one_space_apart(
     assert b"".join(found) == b" ".join(word for word in words.split(b" ") if word)
 
 
-def report(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: bytes, answer: bytes
+def outbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, printed: bytes, answer: bytes
 ) -> dict[str, str]:
-    """Run the script as exec does, in a folder holding the two files, and
-    return what it reported, by file."""
+    """Run the script as exec does, with the solution's outbox, holding what
+    it printed as `stdout`, and the answer as its data, and return what it
+    left in its own outbox, by file."""
     work = tmp_path / "work"
-    folder = tmp_path / "report"
-    work.mkdir()
+    folder = tmp_path / "out"
+    (work / "output").mkdir(parents=True)
     folder.mkdir()
-    write(work / "output", output)
+    write(work / "output" / "stdout", printed)
     write(work / "answer", answer)
-    monkeypatch.chdir(work)
-    monkeypatch.setenv("UNICON_REPORT", str(folder))
+    monkeypatch.setattr(diff, "DATA", work)
+    monkeypatch.setattr(diff, "OUTBOX", folder)
     assert diff.main() == 0
     return {path.name: path.read_text() for path in folder.iterdir()}
 
 
-def test_a_match_reports_verdict_0_and_a_score_of_1(
+def test_a_match_is_accepted_with_a_score_of_1(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert report(tmp_path, monkeypatch, b"42 \n", b"42\n\n") == {
-        "verdict": "0\n",
+    assert outbox(tmp_path, monkeypatch, b"42 \n", b"42\n\n") == {
+        "verdict": "accepted\n",
         "score": "1\n",
     }
 
 
-def test_a_mismatch_reports_verdict_1_alone(
+def test_a_mismatch_is_a_wrong_answer_with_a_score_of_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its score counts as 0, the worst bound, without being written."""
-    assert report(tmp_path, monkeypatch, b"41\n", b"42\n") == {"verdict": "1\n"}
+    assert outbox(tmp_path, monkeypatch, b"41\n", b"42\n") == {
+        "verdict": "wrong_answer\n",
+        "score": "0\n",
+    }
 
 
 def test_a_missing_answer_ends_the_script_with_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A program that cannot judge fails, which exec makes a fault."""
-    folder = tmp_path / "report"
+    """A program that cannot judge fails and writes no values, which exec
+    gives as its `values_error`."""
+    folder = tmp_path / "out"
     folder.mkdir()
-    write(tmp_path / "output", b"42\n")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("UNICON_REPORT", str(folder))
+    (tmp_path / "output").mkdir()
+    write(tmp_path / "output" / "stdout", b"42\n")
+    monkeypatch.setattr(diff, "DATA", tmp_path)
+    monkeypatch.setattr(diff, "OUTBOX", folder)
     with pytest.raises(FileNotFoundError):
         diff.main()
     assert os.listdir(folder) == []
 
 
-def test_the_manifest_declares_the_score_with_its_bounds() -> None:
-    """program.yaml, as the save reads it and as exec gets it in JSON."""
-    manifest = core_yaml.load((DIFF / "program.yaml").read_bytes())
-    as_json = json.loads(json.dumps(manifest, default=int))
-    assert as_json == {
-        "reports": {"score": {"better": "higher", "at_least": 0, "at_most": 1}}
+def test_the_manifest_declares_the_verdict_and_the_score_with_its_bounds() -> None:
+    """program.yaml, as the save reads it."""
+    manifest = YAML(typ="safe").load((DIFF / "program.yaml").read_bytes())
+    assert manifest == {
+        "values": {
+            "verdict": {
+                "type": "outcome",
+                "outcomes": {"accepted": "green", "wrong_answer": "red"},
+            },
+            "score": {"better": "higher", "at_least": 0, "at_most": 1},
+        }
     }
 
 
 def test_the_workflow_runs_the_solution_then_the_diff_script_on_its_output() -> None:
-    workflow = core_yaml.load((DIFF.parent / "request.yaml").read_bytes())
+    workflow = YAML(typ="safe").load((DIFF.parent / "request.yaml").read_bytes())
     assert "test" not in workflow
     steps = {step["id"]: step for step in workflow["steps"]}
     assert list(steps) == ["solution", "compare"]
-    assert {step["use"] for step in steps.values()} == {"unicon/exec@v4"}
-    assert steps["solution"]["with"]["source"] == "${{ inputs.code }}"
-    assert steps["solution"]["with"]["language"] == "${{ inputs.language }}"
+    assert {step["use"] for step in steps.values()} == {"unicon/exec"}
+    solution = steps["solution"]["with"]
+    assert solution["program"] == ["${{ inputs.code }}"]
+    assert solution["language"] == "${{ inputs.language }}"
+    assert solution["data"] == {"input": "${{ inputs.input }}"}
     compare = steps["compare"]["with"]
-    assert compare["source"] == "${{ workflow.diff/ }}"
+    assert compare["program"] == ["${{ workflow.diff/ }}"]
     assert compare["language"] == "python"
     assert compare["manifest"] == "${{ workflow.diff/program.yaml }}"
-    assert (compare["time_limit"], compare["memory_limit"]) == (3, 256)
-    assert set(compare["files"]) == {"output", "answer"}
-    assert "self_reported" not in compare
+    assert (compare["cpu_time_limit"], compare["memory_limit"]) == (3, 256)
+    assert set(compare["data"]) == {"output", "answer"}
+    assert workflow["outputs"]["verdict"] == "${{ steps.compare.verdict }}"
     assert workflow["outputs"]["score"] == "${{ steps.compare.score }}"
+    assert workflow["outputs"]["ended"]["from"] == "${{ steps.solution.ended }}"
     assert workflow["outputs"]["log"]["from"] == "${{ steps.solution.log }}"
