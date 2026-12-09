@@ -1,6 +1,6 @@
 # judgekit/interactive@v1, request.yaml: one run of an entrant's program
-# against the task's judge, linked both ways, and the verdict the verdict
-# script gives from how each ended. The format is TASK-FORMAT.md 1.3.
+# against the task's judge, the two steps linked both ways, and the verdict
+# the verdict script gives from how each ended. The format is TASK-FORMAT.md 1.3.
 inputs:
   code:
     type: folder
@@ -43,26 +43,23 @@ inputs:
   judge_memory_limit: {type: number, title: Judge's memory limit, unit: MB}
 
 steps:
-  - id: game
+  - id: entrant
     use: unicon/exec
     with:
-      programs:
-        entrant:
-          program: ["${{ inputs.code }}"]
-          language: ${{ inputs.language }}
-          cpu_time_limit: ${{ inputs.time_limit }}
-          memory_limit: ${{ inputs.memory_limit }}
-        judge:
-          program: ["${{ inputs.judge }}"]
-          language: ${{ inputs.judge_language }}
-          manifest: ${{ inputs.judge_manifest }}
-          data:
-            input: ${{ inputs.input }}
-          cpu_time_limit: ${{ inputs.judge_time_limit }}
-          memory_limit: ${{ inputs.judge_memory_limit }}
-      links:
-        - entrant -> judge
-        - judge -> entrant
+      program: ["${{ inputs.code }}"]
+      language: ${{ inputs.language }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+  - id: judge
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.judge }}"]
+      language: ${{ inputs.judge_language }}
+      manifest: ${{ inputs.judge_manifest }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.judge_time_limit }}
+      memory_limit: ${{ inputs.judge_memory_limit }}
   - id: decide
     use: unicon/exec
     with:
@@ -72,18 +69,22 @@ steps:
       cpu_time_limit: 5
       memory_limit: 64
       data:
-        facts: ${{ steps.game.facts }}
+        entrant: ${{ steps.entrant.facts }}
+        judge: ${{ steps.judge.facts }}
+
+links:
+  - entrant <-> judge
 
 outputs:
   verdict: {from: "${{ steps.decide.verdict }}", title: Verdict}
   score: {from: "${{ steps.decide.score }}", title: Score}
   time_ms:
-    from: "${{ steps.game.entrant.time_ms }}"
+    from: "${{ steps.entrant.time_ms }}"
     title: Run time
     unit: ms
   memory_kb:
-    from: "${{ steps.game.entrant.memory_kb }}"
+    from: "${{ steps.entrant.memory_kb }}"
     title: Memory used
     unit: KB
-  ended: {from: "${{ steps.game.entrant.ended }}", title: How it ended}
-  log: {from: "${{ steps.game.entrant.log }}", title: Compile log}
+  ended: {from: "${{ steps.entrant.ended }}", title: How it ended}
+  log: {from: "${{ steps.entrant.log }}", title: Compile log}

@@ -1,13 +1,13 @@
 # judgekit/interactive@v1
 
 One run of an entrant's program against the task's judge. `request.yaml`
-compiles both and runs them side by side with `unicon/exec`'s programs
-form, linked both ways, and then compiles and runs `verdict/verdict.py`
-with `unicon/exec`'s one form, given `verdict/program.yaml` as its manifest
-and the game's `facts` as its data, at `/data/facts`. Its `verdict` and
-`score` are the run's. Each step compiles its sources once, before any
-run, from the machine's cache when it can; the save checks that the judge
-and `verdict/` compile.
+runs them as two `unicon/exec` steps, `entrant` and `judge`, linked both
+ways, so they run side by side, and then compiles and runs
+`verdict/verdict.py`, given `verdict/program.yaml` as its manifest and
+each step's `facts` as its data, at `/data/entrant` and `/data/judge`.
+Its `verdict` and `score` are the run's. Each step compiles its sources
+once, before any run, from the machine's cache when it can; the save
+checks that the judge and `verdict/` compile.
 
 **The pipes.** The two talk through files under `/pipes`, never standard
 input or output. The entrant writes its lines to `/pipes/to_judge` and

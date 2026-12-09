@@ -1,12 +1,12 @@
 """The verdict script of judgekit/interactive@v1: whose run was it?
 
-exec's programs form runs the entrant and the judge side by side and judges
-nothing; it writes how each ended, and the values the judge wrote, as its
-`facts` file. A judge that did not finish, or whose values do not hold,
-gives a `values_error` there and the run ends with it, so this script only
-ever reads a judge that finished with its verdict. exec runs it with the
-facts as its data, at `/data/facts`, and `program.yaml` beside this file as
-its manifest. It writes its `verdict` and `score` in its outbox,
+The linked entrant and judge steps run side by side and judge nothing;
+each gives how it ended, and the values it wrote, as its `facts` file. A
+judge that did not finish, or whose values do not hold, gives a
+`values_error` there and the run ends with it, so this script only ever
+reads a judge that finished with its verdict. exec runs it with the two
+files as its data, at `/data/entrant` and `/data/judge`, and `program.yaml`
+beside this file as its manifest. It writes its `verdict` and `score` in its outbox,
 `/box/out`, by these rules, in order:
 
 1. The judge's verdict stands when it is not `accepted`.
@@ -27,9 +27,10 @@ ACCEPTED = "accepted"
 
 
 def main() -> None:
-    """Read `facts`, decide and write the values."""
-    facts = json.loads((DATA / "facts").read_bytes())
-    verdict = decide(facts["entrant"], facts["judge"])
+    """Read both steps' facts, decide and write the values."""
+    entrant = json.loads((DATA / "entrant").read_bytes())
+    judge = json.loads((DATA / "judge").read_bytes())
+    verdict = decide(entrant, judge)
     (OUTBOX / "verdict").write_text(f"{verdict}\n")
     (OUTBOX / "score").write_text("1\n" if verdict == ACCEPTED else "0\n")
 
