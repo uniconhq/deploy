@@ -1590,7 +1590,8 @@ def check_gpus(report: Report) -> None:
     report.check(
         found["gpus"] > 0,
         "a job sees the machine's GPUs",
-        f"GPUs: {found['gpus']}, {found['gpu_memory_mb']} MB each, CUDA {found['cuda']}",
+        f"GPUs: {found['gpus']}, {found['gpu_memory_mb']} MB each, "
+        f"CUDA {found['cuda']}",
     )
 
 
