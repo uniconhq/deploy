@@ -139,9 +139,9 @@ def test_only_the_development_overlay_lets_exec_run_under_root_docker() -> None:
     assert "UNICON_DEV_ROOT_DOCKER" not in (DEPLOY / ".env.example").read_text(
         encoding="utf-8"
     )
-    assert "UNICON_DEV_ROOT_DOCKER" not in (
-        DEPLOY / "machine" / "grading-machine.py"
-    ).read_text(encoding="utf-8")
+    assert "UNICON_DEV_ROOT_DOCKER" not in (DEPLOY / "machine" / "setup.py").read_text(
+        encoding="utf-8"
+    )
     assert 'UNICON_DEV_ROOT_DOCKER: "1"\n' in (DEPLOY / "compose.dev.yaml").read_text(
         encoding="utf-8"
     )

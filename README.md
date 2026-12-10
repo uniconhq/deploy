@@ -27,8 +27,8 @@ $COMPOSE --profile app up -d
 
 `build-images.py` builds exec from `../primitive-exec` into
 `images.local.json`, which bootstrap prefers over
-`images.json`. The `app` profile includes two runners that grade
-on your laptop's Docker.
+`images.json`. The `app` profile includes a runner that grades on
+your laptop's Docker.
 
 The app is at http://localhost:8080, Forgejo at http://forge.localhost:8080,
 and dev mail at http://localhost:8025.
@@ -73,19 +73,14 @@ uv run bootstrap -f compose.yaml
 $COMPOSE exec -T backend unicon-forge reconcile
 ```
 
-A grading machine is a separate Ubuntu 24.04 host. Copy
-[machine/grading-machine.py](machine/grading-machine.py), `slots.json` and
-`images.json` into one folder on it, write its settings (see `Settings` in
-the script), and run as root:
-
-```sh
-python3 grading-machine.py setup /etc/unicon/machine.json
-python3 grading-machine.py self-test /etc/unicon/machine.json
-```
-
-This sets up rootless Docker, a network wall, one Forgejo runner per slot
-and one unprivileged `unicon-base` runner. The runners start only if the
-self-test passes.
+A grading machine is a separate Ubuntu 24.04 machine or VM. On Unicon's
+Machines page, "Add machine" shows one line to run on it as root, which
+downloads [machine/setup.py](machine/setup.py) and runs it. The script asks
+for the runner's token, which the page shows too. It sets up rootless
+Docker, a network wall and one Forgejo runner, which starts only if the
+self-test passes. Run the same line again after each exec release.
+[machine/README.md](machine/README.md) says what it changes and checks,
+and how to remove it.
 
 ## Releases
 

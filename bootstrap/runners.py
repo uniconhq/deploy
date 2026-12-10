@@ -1,48 +1,98 @@
-"""The development stack's runners: compose.dev.yaml runs one `unicon-base`
-runner and one `unicon-exec` runner on this machine's Docker. Bootstrap
-registers each at Forgejo as an instance runner and writes its id and token
-to .env, and writes the labels each takes, every one naming exec's image
-by its digest, since a job runs in the image its runner's label names. The
-exec runner takes one label per slot size in machine/slots.json, so a job
-of any slot lands on it.
+"""The development stack's runner: compose.dev.yaml runs one exec runner on
+this machine's Docker, which takes every job. Bootstrap registers it at
+Forgejo as an instance runner and writes its id and token to .env, and
+writes its labels, every one naming exec's image by its digest, since a job
+runs in the image its runner's label names.
+
+The labels say what the machine is, as a grading machine's setup writes
+them: `mem-<n>gb`, `cores-<n>` and `disk-<n>gb` for every whole amount up
+to what Docker's machine has, measured with `docker info` and `df` on
+Docker's data root, the owner `ours`, and one label only for showing, the
+exact figures (`spec-mem<n>mb-cores<n>-disk<n>gb`), from the setup script's
+table (`machine/setup.py`). Forge holds the same table
+(`forge/domain/machines.py`).
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
+from typing import Any
 
 from bootstrap.forgejo import Forgejo, ForgejoError
 from bootstrap.images import is_by_digest
 
-DEV_RUNNERS = ("base", "exec")
+
+def _setup_script() -> Any:
+    """machine/setup.py, whose label table the dev runner's labels come
+    from, so there is one in this repo."""
+    path = Path(__file__).resolve().parents[1] / "machine" / "setup.py"
+    found = importlib.util.spec_from_file_location("machine_setup", path)
+    assert found is not None and found.loader is not None
+    module = importlib.util.module_from_spec(found)
+    sys.modules["machine_setup"] = module
+    found.loader.exec_module(module)
+    return module
+
+
+SETUP = _setup_script()
+Spec = SETUP.Spec
 RUNNERS_PATH = "/admin/actions/runners"
+OURS = "ours"
 
 
-def labels(exec_image: str, slots: Path) -> dict[str, str]:
-    """DEV_RUNNER_BASE_LABELS and DEV_RUNNER_EXEC_LABELS, each a JSON list
-    the runner's config takes as it is."""
+def labels(exec_image: str, spec: Any) -> dict[str, str]:
+    """DEV_RUNNER_EXEC_LABELS, a JSON list the runner's config takes as it
+    is."""
     if not is_by_digest(exec_image):
         raise ValueError(f"the exec image {exec_image} is not named by its digest")
-    image = f"docker://{exec_image}"
-    sizes = json.loads(slots.read_text())
+    names = SETUP.label_names(spec, OURS)
     return {
-        "DEV_RUNNER_BASE_LABELS": json.dumps([f"unicon-base:{image}"]),
         "DEV_RUNNER_EXEC_LABELS": json.dumps(
-            [f"unicon-exec-{size}:{image}" for size in sizes]
-        ),
+            [f"{name}:docker://{exec_image}" for name in names]
+        )
     }
+
+
+def measured(exec_image: str) -> Any:
+    """What Docker's machine has: its memory less setup's `SYSTEM_MB`, its CPUs,
+    and the free space under its data root, read from inside the machine
+    with exec's image, since Docker Desktop keeps it in a VM."""
+    info = json.loads(_docker("info", "--format", "{{json .}}"))
+    root = info["DockerRootDir"]
+    free = _docker(
+        "run",
+        "--rm",
+        "--entrypoint",
+        "df",
+        "-v",
+        f"{root}:/root-dir:ro",
+        exec_image,
+        "-Pk",
+        "/root-dir",
+    )
+    free_kb = int(free.splitlines()[-1].split()[3])
+    return Spec(
+        memory_mb=info["MemTotal"] // 2**20 - SETUP.SYSTEM_MB,
+        cores=info["NCPU"],
+        disk_gb=free_kb // 2**20,
+    )
+
+
+def _docker(*arguments: str) -> str:
+    return subprocess.run(
+        ["docker", *arguments], check=True, capture_output=True, text=True
+    ).stdout
 
 
 def relabelled(before: dict[str, str], after: dict[str, str]) -> set[str]:
-    """The runner services whose labels differ between two sets of .env
+    """The runner service, when its labels differ between two sets of .env
     values."""
-    return {
-        f"runner-{name}"
-        for name in DEV_RUNNERS
-        if before.get(f"DEV_RUNNER_{name.upper()}_LABELS")
-        != after.get(f"DEV_RUNNER_{name.upper()}_LABELS")
-    }
+    key = "DEV_RUNNER_EXEC_LABELS"
+    return {"runner-exec"} if before.get(key) != after.get(key) else set()
 
 
 def registered(forgejo: Forgejo, token: str) -> set[str]:

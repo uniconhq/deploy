@@ -3,8 +3,8 @@
 `images.json` in this repo is the release manifest. It pins exec, the
 image every job of a grading run runs in: the job container each runner
 label names, which holds exec and what the job's own steps need. A grading
-machine reads the same from a copy kept beside its script
-(machine/grading-machine.py).
+machine gets it written into the setup script the platform serves
+(machine/setup.py).
 
     {"images": {"exec": "ghcr.io/uniconhq/primitive-exec:v5.0.0@sha256:<64 hex>"}}
 

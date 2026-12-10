@@ -1,4 +1,0 @@
-{
-  "small": {"cores": 1, "memory_mb": 2048, "disk_gb": 20},
-  "big": {"cores": 2, "memory_mb": 8192, "disk_gb": 40}
-}

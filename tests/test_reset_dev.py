@@ -108,4 +108,4 @@ def test_the_dev_files_need_only_bootstrap_written_keys_for_a_down(
 ) -> None:
     found = reset_dev.placeholders({})
 
-    assert {"DEV_RUNNER_BASE_LABELS", "DEV_RUNNER_EXEC_LABELS"} <= found.keys()
+    assert "DEV_RUNNER_EXEC_LABELS" in found

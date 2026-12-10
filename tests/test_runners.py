@@ -1,50 +1,42 @@
-"""The development stack's runners: the labels bootstrap writes for them, each
-naming exec's image by its digest, and their registration at Forgejo."""
+"""The development stack's runner: the labels bootstrap writes for it, each
+naming exec's image by its digest, and its registration at Forgejo."""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
 from bootstrap import runners
 
-DEPLOY = Path(__file__).resolve().parent.parent
 EXEC = "localhost:5000/uniconhq/primitive-exec@sha256:" + "a" * 64
 
 
-def test_the_exec_runner_takes_every_slot_size_and_base_its_own_label() -> None:
-    written = runners.labels(EXEC, DEPLOY / "machine" / "slots.json")
+SMALL = runners.Spec(memory_mb=2900, cores=2, disk_gb=3)
 
-    assert json.loads(written["DEV_RUNNER_BASE_LABELS"]) == [
-        f"unicon-base:docker://{EXEC}"
-    ]
-    assert json.loads(written["DEV_RUNNER_EXEC_LABELS"]) == [
-        f"unicon-exec-small:docker://{EXEC}",
-        f"unicon-exec-big:docker://{EXEC}",
-    ]
+
+def test_the_exec_runners_labels_each_name_exec_and_say_it_is_ours() -> None:
+    written = runners.labels(EXEC, SMALL)
+
+    assert written.keys() == {"DEV_RUNNER_EXEC_LABELS"}
+    found = json.loads(written["DEV_RUNNER_EXEC_LABELS"])
+    assert found[0] == f"mem-1gb:docker://{EXEC}"
+    assert f"ours:docker://{EXEC}" in found
+    assert all(label.endswith(f":docker://{EXEC}") for label in found)
 
 
 def test_an_exec_image_not_named_by_its_digest_is_refused() -> None:
     with pytest.raises(ValueError, match="not named by its digest"):
-        runners.labels(
-            "localhost:5000/uniconhq/primitive-exec:dev",
-            DEPLOY / "machine" / "slots.json",
-        )
+        runners.labels("localhost:5000/uniconhq/primitive-exec:dev", SMALL)
 
 
 def test_a_runner_is_relabelled_when_its_labels_differ_from_the_last_run() -> None:
-    before = runners.labels(EXEC, DEPLOY / "machine" / "slots.json")
-    after = runners.labels(
-        EXEC.replace("a" * 64, "b" * 64), DEPLOY / "machine" / "slots.json"
-    )
+    before = runners.labels(EXEC, SMALL)
+    after = runners.labels(EXEC.replace("a" * 64, "b" * 64), SMALL)
 
     assert runners.relabelled(before, before) == set()
-    assert runners.relabelled({}, before) == {"runner-base", "runner-exec"}
-    assert runners.relabelled(
-        before, {**before, "DEV_RUNNER_EXEC_LABELS": after["DEV_RUNNER_EXEC_LABELS"]}
-    ) == {"runner-exec"}
+    assert runners.relabelled({}, before) == {"runner-exec"}
+    assert runners.relabelled(before, after) == {"runner-exec"}
 
 
 class _Forgejo:

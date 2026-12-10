@@ -6,8 +6,8 @@
 # instead of pulling images, publishes the internal services so tools on this
 # machine can reach them, catches Forgejo's mail in Mailpit, so a person can
 # make an account and confirm its address from http://localhost:8025, and
-# runs the grading on this laptop with the app: one `unicon-base` runner and
-# one `unicon-exec-<slot>` runner taking every slot size. Sign-up is open on a
+# runs the grading on this laptop with the app: one exec runner, labelled by
+# what Docker here has, taking every job. Sign-up is open on a
 # stack started with this file unless .env says SIGN_UP_OPEN=false;
 # bootstrap decides it, not this file.
 #
@@ -134,39 +134,25 @@ services:
       context: ../frontend
     image: unicon/frontend:dev
 
-  # The laptop's runners, registered at Forgejo by bootstrap, which writes
-  # their tokens and labels to .env. They start the jobs on this machine's
+  # The laptop's runner, registered at Forgejo by bootstrap, which writes
+  # its token and labels to .env. It starts the jobs on this machine's
   # Docker, on the grading network, which holds the proxy and the forwarder
   # and no other service of the stack. This is the only place runners and
   # the databases share a Docker daemon; a grading machine is a separate host
-  # (machine/grading-machine.py). Dev only: a job reaches Forgejo's whole web
+  # (machine/setup.py). Dev only: a job reaches Forgejo's whole web
   # UI and API through forge-host, and on Docker Desktop also
   # host.docker.internal and every port this machine publishes.
-  runner-base:
-    image: data.forgejo.org/forgejo/runner:13.2.1
-    profiles: [app]
-    restart: unless-stopped
-    user: "0"
-    command: [forgejo-runner, daemon, --config, /etc/runner.yaml]
-    # The runner clones the actions with git too.
-    environment: &git-proxy
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: http.proxy
-      GIT_CONFIG_VALUE_0: http://forge-host:${FORGEJO_PUBLIC_PORT}
-    configs:
-      - source: runner-base
-        target: /etc/runner.yaml
-    networks: [grading]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-
   runner-exec:
     image: data.forgejo.org/forgejo/runner:13.2.1
     profiles: [app]
     restart: unless-stopped
     user: "0"
     command: [forgejo-runner, daemon, --config, /etc/runner.yaml]
-    environment: *git-proxy
+    # The runner clones the actions with git too.
+    environment:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: http.proxy
+      GIT_CONFIG_VALUE_0: http://forge-host:${FORGEJO_PUBLIC_PORT}
     configs:
       - source: runner-exec
         target: /etc/runner.yaml
@@ -177,7 +163,7 @@ services:
 networks:
   grading:
 
-# The two runners' settings. A runner's timeout is below Forgejo's
+# The runner's settings. Its timeout is below Forgejo's
 # ENDLESS_TASK_TIMEOUT (3 h) and forge's wait for a machine (2 h). The cache
 # server is off and a job gets no container options. exec runs in the job's
 # own container, so the runner's envs and privileged setting reach it, and
@@ -185,32 +171,6 @@ networks:
 # boxes. Docker Desktop runs Docker as root, so exec is told it may run
 # there (UNICON_DEV_ROOT_DOCKER); a grading machine is rootless and never is.
 configs:
-  runner-base:
-    content: |
-      log: {level: info, job_level: info}
-      runner:
-        capacity: 4
-        timeout: 1h
-        fetch_interval: 2s
-        report_interval: 1s
-        envs:
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: http.proxy
-          GIT_CONFIG_VALUE_0: http://forge-host:${FORGEJO_PUBLIC_PORT}
-      cache: {enabled: false}
-      container:
-        network: ${COMPOSE_PROJECT_NAME}_grading
-        privileged: false
-        options: ""
-        force_pull: false
-        docker_host: "-"
-      server:
-        connections:
-          forgejo:
-            url: ${FORGEJO_PUBLIC_URL}/
-            uuid: ${DEV_RUNNER_BASE_UUID}
-            token: ${DEV_RUNNER_BASE_TOKEN}
-            labels: ${DEV_RUNNER_BASE_LABELS:?set by bootstrap}
   runner-exec:
     content: |
       log: {level: info, job_level: info}

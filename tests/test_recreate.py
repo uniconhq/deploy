@@ -53,8 +53,8 @@ def test_a_service_that_is_not_running_is_left_alone() -> None:
 
 
 def test_a_relabelled_runner_is_recreated_though_compose_sees_no_change() -> None:
-    compose = _Compose({"runner-base": "b", "runner-exec": "a"}, changed=set())
+    compose = _Compose({"forge-host": "b", "runner-exec": "a"}, changed=set())
 
     main.recreate_changed(compose, *main.GRADING_SERVICES, force={"runner-exec"})  # type: ignore[arg-type]
 
-    assert compose.running == {"runner-base": "b", "runner-exec": "a-new"}
+    assert compose.running == {"forge-host": "b", "runner-exec": "a-new"}

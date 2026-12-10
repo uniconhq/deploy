@@ -68,10 +68,6 @@ x-backend-env: &backend-env
   # compose.dev.yaml points it at the proxy's name on the network the dev
   # runners' jobs join.
   UNICON_MACHINE_URL: ${UNICON_MACHINE_URL:-${UNICON_PUBLIC_URL}}
-  # The grading machines' slot sizes, name:cores:MB comma separated, which
-  # bootstrap writes from machine/slots.json: the forge fits each run's exec
-  # job in the smallest that holds it.
-  UNICON_SLOT_SIZES: ${UNICON_SLOT_SIZES}
   # The most bytes one step's artifact may be (see .env.example).
   UNICON_ARTIFACT_MAX: ${UNICON_ARTIFACT_MAX}
   # The mail server invite mail goes through: the one Forgejo sends its
