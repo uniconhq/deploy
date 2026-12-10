@@ -90,6 +90,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from devseed import contests
 from tests.e2e import api
@@ -116,6 +117,10 @@ ON_TIME = "bob"
 """Who sends Spring's late task its first submission, before it is due."""
 LATE_BY = timedelta(minutes=1)
 """How long after the due time everyone else's submissions to it are sent."""
+GRADINGS_WAIT = timedelta(minutes=30)
+"""How long the seed waits for all its gradings to finish."""
+GRADINGS_POLL = 5
+"""Seconds between looks at the gradings still going."""
 
 
 @dataclass(frozen=True)
@@ -241,8 +246,9 @@ def hold_contests(callers: dict[str, api.Caller], say: Callable[[str], None]) ->
     time.sleep(max(0.0, (due + LATE_BY - datetime.now(UTC)).total_seconds()))
     sent += [submit(callers[p[0]], *p[1:]) for p in late]
     say(f"waiting for {len(sent)} gradings")
-    for who, task, number in sent:
-        grading = api.graded(callers[who], task, number)
+    for (who, task, number), grading in zip(
+        sent, all_graded(callers, sent), strict=True
+    ):
         say(f"  {who} {task.rsplit('/', 1)[1]} #{number}: {grading['status']}")
     say("closing Spring Open and releasing its results")
     closed = datetime.now(UTC).replace(microsecond=0) + timedelta(seconds=1)
@@ -256,6 +262,28 @@ def hold_contests(callers: dict[str, api.Caller], say: Callable[[str], None]) ->
             f"{task_path(contests.SPRING, task)}/results/release",
             {"confirm": True},
         )
+
+
+def all_graded(
+    callers: dict[str, api.Caller], sent: list[tuple[str, str, int]]
+) -> list[dict[str, Any]]:
+    """Each sent submission's grading, once all have finished."""
+    deadline = time.monotonic() + GRADINGS_WAIT.total_seconds()
+    found: dict[int, dict[str, Any]] = {}
+    while True:
+        for index, (who, task, number) in enumerate(sent):
+            if index not in found:
+                grading = callers[who].get(f"{task}/submissions/{number}")["grading"]
+                if grading["status"] not in api.UNFINISHED:
+                    found[index] = grading
+        if len(found) == len(sent):
+            return [found[index] for index in range(len(sent))]
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"{len(sent) - len(found)} of {len(sent)} gradings were not done in "
+                f"{GRADINGS_WAIT}"
+            )
+        time.sleep(GRADINGS_POLL)
 
 
 def make_orgs(alice: api.Caller, dan: api.Caller) -> None:

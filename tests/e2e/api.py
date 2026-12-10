@@ -332,12 +332,16 @@ def outcomes_of(run: dict[str, Any]) -> dict[str, str]:
     return {shown["title"]: shown["word"] for shown in run["outcomes"]}
 
 
+UNFINISHED = ("queued", "grading", "delayed")
+"""A grading's status before it has finished."""
+
+
 def graded(entrant: Caller, task: str, number: int) -> dict[str, Any]:
     """Submission `number`'s grading, once it has finished."""
     deadline = time.monotonic() + VERDICT_TIMEOUT_MS / 1000
     while time.monotonic() < deadline:
         grading = entrant.get(f"{task}/submissions/{number}")["grading"]
-        if grading["status"] not in ("queued", "grading", "delayed"):
+        if grading["status"] not in UNFINISHED:
             return dict(grading)
         time.sleep(3)
     raise AssertionError(f"submission {number} was not graded in time")
