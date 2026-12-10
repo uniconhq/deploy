@@ -868,7 +868,7 @@ def setup(told: Told) -> int:
         "systemctl", "enable", "--now", RUNNER_UNIT, f"{PRUNE_UNIT}.timer", capture=True
     )
     run("systemctl", "start", f"{PRUNE_UNIT}.service", capture=True)
-    gpus = f", {spec.gpus} GPUs of {spec.gpu_memory_mb} MB, CUDA {spec.cuda}"
+    gpus = f", GPUs: {spec.gpus}, {spec.gpu_memory_mb} MB each, CUDA {spec.cuda}"
     say(
         f"runner started: {spec.memory_mb} MB, {spec.cores} cores, "
         f"{spec.disk_gb} GB of disk{gpus if spec.gpus else ''}, owner {told.owner}"
@@ -1590,7 +1590,7 @@ def check_gpus(report: Report) -> None:
     report.check(
         found["gpus"] > 0,
         "a job sees the machine's GPUs",
-        f"{found['gpus']} GPUs of {found['gpu_memory_mb']} MB, CUDA {found['cuda']}",
+        f"GPUs: {found['gpus']}, {found['gpu_memory_mb']} MB each, CUDA {found['cuda']}",
     )
 
 

@@ -909,7 +909,7 @@ def test_the_self_test_checks_a_job_sees_the_gpus(
     assert report.failed == ["a job sees the machine's GPUs"] * 2
     said = capsys.readouterr().out
     assert "not tested: no NVIDIA driver" in said
-    assert "FAIL a job sees the machine's GPUs (0 GPUs of 0 MB, CUDA 0)" in said
+    assert "FAIL a job sees the machine's GPUs (GPUs: 0, 0 MB each, CUDA 0)" in said
     assert "FAIL a job sees the machine's GPUs (docker exited 1: cuInit failed)" in said
 
 
