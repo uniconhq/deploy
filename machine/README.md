@@ -10,7 +10,9 @@ curl -fsSLo setup.py <unicon>/machines/setup.py && sudo python3 setup.py setup -
 ```
 
 It asks for the runner's token, which the same page shows. It needs
-docker-ce, docker-ce-rootless-extras, uidmap, nftables and systemd.
+docker-ce, docker-ce-rootless-extras, uidmap, nftables and systemd. A
+machine with NVIDIA GPUs also needs NVIDIA's driver and its container
+toolkit, nvidia-container-toolkit 1.18 or newer.
 
 ## What it changes
 
@@ -30,11 +32,18 @@ docker-ce, docker-ce-rootless-extras, uidmap, nftables and systemd.
 - Units: `unicon-wall`, `unicon-cgroup`, `unicon-runner` and
   `unicon-prune`, with its timer, in `/etc/systemd/system`, and
   `unicon-docker` as a user unit of `unicon-grader`.
+- With NVIDIA's driver loaded: the toolkit's `nvidia-cdi-refresh` service
+  writes its CDI spec to `/etc/cdi/nvidia.yaml`
+  (`/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env`), which the
+  daemon reads, and every job gets every GPU (`--device
+  nvidia.com/gpu=all`).
 
 The runner's labels say what the machine has: memory less 1 GB, online
-CPUs, and disk under Docker's data root. The disk label leaves 10 GB for
-the system and a quarter of the filesystem for the package cache, which is
-capped there. Each container's log is capped at 20 MB.
+CPUs, disk under Docker's data root, and its GPUs, the smallest one's
+memory and the newest CUDA its driver runs, measured in a container
+given the GPUs as a job is. The disk label leaves 10 GB for the system
+and a quarter of the filesystem for the package cache, which is capped
+there. Each container's log is capped at 20 MB.
 
 Each job names the exec image it runs in, which the machine pulls from
 Forgejo, through the wall, with the job's own token, so a new exec release
@@ -49,7 +58,8 @@ runs it any time. It checks that the wall is loaded and holds, that the
 daemon is rootless on cgroup v2, that memory and process limits bite, that
 a box's memory kill does not mark its job killed, that a privileged
 container opens no block device, that root Docker is stopped, the kernel's
-settings, and the slice's cap. The runner starts only when every check
+settings, the slice's cap, and, with NVIDIA's driver loaded, that a job
+sees the GPUs. The runner starts only when every check
 passes.
 
 ## Running it again
@@ -71,7 +81,8 @@ rm -rf /etc/unicon /var/lib/unicon-runner /usr/local/bin/forgejo-runner \
   /etc/systemd/system/unicon-*.service /etc/systemd/system/unicon-prune.timer \
   /etc/systemd/system/user-$uid.slice.d \
   /etc/systemd/system/user@.service.d/delegate.conf \
-  /etc/tmpfiles.d/unicon-docker.conf /etc/apparmor.d/unicon-rootlesskit
+  /etc/tmpfiles.d/unicon-docker.conf /etc/apparmor.d/unicon-rootlesskit \
+  /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env
 systemctl daemon-reload
 ```
 

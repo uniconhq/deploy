@@ -5,9 +5,10 @@ Forgejo as an instance runner and writes its id, token and labels to .env.
 The labels say what the machine is, as a grading machine's setup writes
 them: `mem-<n>gb`, `cores-<n>` and `disk-<n>gb` for every whole amount up
 to what Docker's machine has, measured with `docker info` and `df` on
-Docker's data root, the owner `ours`, and one label only for showing, the
-exact figures (`spec-mem<n>mb-cores<n>-disk<n>gb`), from the setup script's
-table (`machine/setup.py`). Forge holds the same table
+Docker's data root, and no GPU; the owner `ours`, and one label only for
+showing, the exact figures
+(`spec-mem<n>mb-cores<n>-disk<n>gb-gpu0-gpu-mem0mb-cuda0`), from the setup
+script's table (`machine/setup.py`). Forge holds the same table
 (`forge/domain/machines.py`).
 """
 

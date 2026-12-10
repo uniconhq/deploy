@@ -11,7 +11,8 @@ apart, the runner's token, which this script asks for:
 The machine runs one Forgejo runner, which takes one job at a time, every
 job of its owner's, each in the exec image the job names, which the
 machine pulls from Forgejo with the job's token. Its labels say what the
-machine has, measured here (`FAMILIES`). What it changes and checks is
+machine has, measured here (`FAMILIES`), its NVIDIA GPUs included, which
+every job gets. What it changes and checks is
 in the README beside this script. It stays within Python 3.12's standard
 library, the one Ubuntu 24.04 ships.
 """
@@ -35,7 +36,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -98,6 +99,40 @@ MOUNTINFO = Path("/proc/self/mountinfo")
 ONLINE_CPUS = Path("/sys/devices/system/cpu/online")
 LOCAL_EVENTS = "memory_localevents"
 ROOT_DOCKER = ("docker.socket", "docker.service")
+NVIDIA_DRIVER = Path("/proc/driver/nvidia/version")
+"""There when NVIDIA's driver is loaded, so the machine has a GPU."""
+CDI_SPEC = Path("/etc/cdi/nvidia.yaml")
+"""NVIDIA's CDI spec, in `/etc`, which the rootless daemon sees from its
+start whenever it is written; `/run` it copies only as it was then."""
+CDI_REFRESH = "nvidia-cdi-refresh.service"
+"""The toolkit's service that writes the spec at boot and on each driver
+change."""
+CDI_REFRESH_ENV = Path("/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env")
+GPU_DEVICE = "nvidia.com/gpu=all"
+"""Every GPU, as the toolkit's CDI spec names them."""
+GPU_MEASURE = """
+import ctypes, json
+cuda = ctypes.CDLL("libcuda.so.1")
+def call(name, *arguments):
+    code = getattr(cuda, name)(*arguments)
+    if code:
+        raise SystemExit(f"{name} failed with CUDA error {code}")
+call("cuInit", 0)
+version, count = ctypes.c_int(), ctypes.c_int()
+call("cuDriverGetVersion", ctypes.byref(version))
+call("cuDeviceGetCount", ctypes.byref(count))
+memory = []
+for ordinal in range(count.value):
+    device, total = ctypes.c_int(), ctypes.c_size_t()
+    call("cuDeviceGet", ctypes.byref(device), ordinal)
+    call("cuDeviceTotalMem_v2", ctypes.byref(total), device)
+    memory.append(total.value // 2**20)
+gpus = {"gpus": len(memory), "gpu_memory_mb": min(memory, default=0)}
+print(json.dumps({**gpus, "cuda": version.value // 1000}))
+"""
+"""The GPUs' count, the smallest one's memory in MB and the major of the
+newest CUDA the driver runs, as exec's `gpu.py measure` prints them, read
+through `libcuda.so.1`, which NVIDIA's toolkit mounts into a container."""
 HOSTS_BEGIN = "# unicon machine names: begin"
 HOSTS_END = "# unicon machine names: end"
 APPARMOR_SWITCH = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
@@ -140,12 +175,16 @@ class MachineError(Exception):
 
 @dataclass(frozen=True)
 class Spec:
-    """What the machine has: memory left for jobs in MB, cores, and disk
-    left for jobs in GB."""
+    """What the machine has: memory left for jobs in MB, cores, disk left
+    for jobs in GB, GPUs, the smallest GPU's memory in MB, and the newest
+    CUDA major the driver runs."""
 
     memory_mb: int
     cores: int
     disk_gb: int
+    gpus: int = 0
+    gpu_memory_mb: int = 0
+    cuda: int = 0
 
 
 @dataclass(frozen=True)
@@ -168,6 +207,14 @@ FAMILIES = (
     ),
     Family("cores", "", lambda spec: spec.cores, lambda spec: str(spec.cores)),
     Family("disk", "gb", lambda spec: spec.disk_gb, lambda spec: f"{spec.disk_gb}gb"),
+    Family("gpu", "", lambda spec: spec.gpus, lambda spec: str(spec.gpus)),
+    Family(
+        "gpu-mem",
+        "gb",
+        lambda spec: spec.gpu_memory_mb // 1024,
+        lambda spec: f"{spec.gpu_memory_mb}mb",
+    ),
+    Family("cuda", "", lambda spec: spec.cuda, lambda spec: str(spec.cuda)),
 )
 
 
@@ -318,8 +365,8 @@ def runtime_folder(uid: int) -> str:
 def daemon_json(uid: int, server: str) -> str:
     """The daemon's settings: a lookup goes nowhere, each container's log
     is bounded, its sockets are its runtime folder's and the one the runner
-    reaches, and Forgejo's registry is reached as Forgejo is, over plain
-    HTTP when its URL is."""
+    reaches, Forgejo's registry is reached as Forgejo is, over plain HTTP
+    when its URL is, and it reads CDI specs from `/etc/cdi` alone."""
     runtime = runtime_folder(uid)
     parts = urlsplit(server)
     document: dict[str, object] = {
@@ -332,6 +379,7 @@ def daemon_json(uid: int, server: str) -> str:
         # which the runner's user is a member, so the runner reaches it.
         "group": "root",
         "hosts": [f"unix://{runtime}/docker.sock", f"unix://{DAEMON_SOCKET}"],
+        "cdi-spec-dirs": [str(CDI_SPEC.parent)],
     }
     if parts.scheme == "http":
         document["insecure-registries"] = [parts.netloc]
@@ -375,9 +423,13 @@ def daemon_unit() -> str:
 def runner_config(told: Told, token: str, spec: Spec, cap: int) -> str:
     """The runner's config, as JSON, which YAML reads as it is: one job at a
     time, the box users and the cache's cap given to every job, a job's
-    container privileged, as exec is, mounting the cache's volume alone and
-    finding the server by its pinned address, and the runner's connection
-    to Forgejo with its labels. Every job names its own image."""
+    container privileged, as exec is, mounting the cache's volume alone,
+    finding the server by its pinned address and given every GPU, and the
+    runner's connection to Forgejo with its labels. Every job names its own
+    image."""
+    options = f"--add-host={told.host}:{told.address}"
+    if spec.gpus:
+        options += f" --device {GPU_DEVICE}"
     document = {
         "log": {"level": "info"},
         "runner": {
@@ -389,7 +441,7 @@ def runner_config(told: Told, token: str, spec: Spec, cap: int) -> str:
         "container": {
             "network": "",
             "privileged": True,
-            "options": f"--add-host={told.host}:{told.address}",
+            "options": options,
             "valid_volumes": [CACHE_VOLUME],
             "force_pull": False,
             "docker_host": "-",
@@ -423,6 +475,11 @@ def measured(memory_mb: int, cores: int, free: int, total: int, cached: int) -> 
     say."""
     room = free + cached - SYSTEM_DISK_GB * 2**30 - cache_cap(total)
     return Spec(memory_mb - SYSTEM_MB, cores, max(0, room) // 2**30)
+
+
+def with_gpus(spec: Spec, measure: str) -> Spec:
+    """`spec` with the GPUs exec's measure printed."""
+    return replace(spec, **json.loads(measure))
 
 
 def cache_cap(total: int) -> int:
@@ -716,6 +773,12 @@ def setup(told: Told) -> int:
         )
     if architecture() not in RUNNER_SHA256:
         raise MachineError(f"no runner is pinned for this machine's {architecture()}")
+    gpu = NVIDIA_DRIVER.exists()
+    if gpu and shutil.which("nvidia-ctk") is None:
+        raise MachineError(
+            "NVIDIA's driver is loaded but not its container toolkit: "
+            "install nvidia-container-toolkit 1.18 or newer"
+        )
     for user, home, system in (
         (GRADER_USER, Path("/home") / GRADER_USER, False),
         (RUNNER_USER, RUNNER_STATE, True),
@@ -751,6 +814,8 @@ def setup(told: Told) -> int:
         f"d {SOCKET_DIRECTORY} 0750 {GRADER_USER} {GRADER_USER} -\n",
     )
     run("systemd-tmpfiles", "--create", str(SOCKET_TMPFILES))
+    if gpu:
+        write_cdi_spec()
     write_daemon(grader, told.server)
     start_daemon(uid)
     pull(SELF_TEST_IMAGE)
@@ -776,6 +841,8 @@ def setup(told: Told) -> int:
         disk.total,
         used(cache),
     )
+    if gpu:
+        spec = with_gpus(spec, measure_gpus())
     runner = pwd.getpwnam(RUNNER_USER)
     RUNNER_STATE.mkdir(mode=0o700, exist_ok=True)
     os.chown(RUNNER_STATE, runner.pw_uid, runner.pw_gid)
@@ -798,9 +865,10 @@ def setup(told: Told) -> int:
         "systemctl", "enable", "--now", RUNNER_UNIT, f"{PRUNE_UNIT}.timer", capture=True
     )
     run("systemctl", "start", f"{PRUNE_UNIT}.service", capture=True)
+    gpus = f", {spec.gpus} GPUs of {spec.gpu_memory_mb} MB, CUDA {spec.cuda}"
     say(
         f"runner started: {spec.memory_mb} MB, {spec.cores} cores, "
-        f"{spec.disk_gb} GB of disk, owner {told.owner}"
+        f"{spec.disk_gb} GB of disk{gpus if spec.gpus else ''}, owner {told.owner}"
     )
     return 0
 
@@ -939,6 +1007,34 @@ def write_daemon(grader: pwd.struct_passwd, server: str) -> None:
             stdin=text,
         )
     as_user(grader.pw_uid, "systemctl", "--user", "daemon-reload")
+
+
+def write_cdi_spec() -> None:
+    """NVIDIA's CDI spec written to `CDI_SPEC` by the toolkit's own refresh
+    service, now and on every later boot or driver change."""
+    write(CDI_REFRESH_ENV, f"NVIDIA_CTK_CDI_OUTPUT_FILE_PATH={CDI_SPEC}\n")
+    run("systemctl", "restart", CDI_REFRESH, capture=True)
+    if not CDI_SPEC.is_file():
+        raise MachineError(f"{CDI_REFRESH} wrote no {CDI_SPEC}")
+    say(f"NVIDIA's CDI spec: {CDI_SPEC}")
+
+
+def measure_gpus() -> str:
+    """The GPUs, measured in the self-test's image, exec's own base, given
+    them as a job is: setup holds no exec, which each job pulls itself."""
+    return docker(
+        "run",
+        "--rm",
+        "--device",
+        GPU_DEVICE,
+        "--entrypoint",
+        "python3",
+        SELF_TEST_IMAGE,
+        "-I",
+        "-c",
+        GPU_MEASURE,
+        timeout=120,
+    )
 
 
 def start_daemon(uid: int) -> None:
@@ -1130,7 +1226,8 @@ def self_test() -> int:
     """Whether the machine is fit to grade: the wall loaded and holding,
     the daemon rootless, limits that bite, a box's kill kept off its step,
     no block device for a privileged container, the root Docker stopped,
-    the kernel's settings and the slice's cap. Prints "network wall: on"
+    the kernel's settings, the slice's cap, and a job seeing the machine's
+    GPUs. Prints "network wall: on"
     or "off", and exits 1 when any check fails."""
     if os.geteuid() != 0:
         raise MachineError("run as root")
@@ -1155,6 +1252,7 @@ def self_test() -> int:
     check_kills(report)
     check_block_devices(report)
     check_kernel(report)
+    check_gpus(report)
     say(f"network wall: {'on' if wall_up and held else 'off'}")
     if report.failed:
         say(f"{len(report.failed)} checks failed")
@@ -1472,6 +1570,23 @@ def check_kernel(report: Report) -> None:
         value in (None, 0),
         f"{USERFAULTFD} 0 or absent: userfaultfd for user-mode faults only",
         "absent" if value is None else f"is {value}",
+    )
+
+
+def check_gpus(report: Report) -> None:
+    """A job's container sees a GPU, when NVIDIA's driver is loaded."""
+    if not NVIDIA_DRIVER.exists():
+        report.untested("a job sees the machine's GPUs", "no NVIDIA driver")
+        return
+    try:
+        found = json.loads(measure_gpus())
+    except MachineError as error:
+        report.check(False, "a job sees the machine's GPUs", str(error))
+        return
+    report.check(
+        found["gpus"] > 0,
+        "a job sees the machine's GPUs",
+        f"{found['gpus']} of {found['gpu_memory_mb']} MB, CUDA {found['cuda']}",
     )
 
 
