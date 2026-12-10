@@ -71,32 +71,47 @@ services:
       - "127.0.0.1:8025:8025"
 
   proxy:
-    # On the grading network too, where the runners' jobs reach the platform
-    # at http://proxy.
+    # On the grading network too, where the forwarder below reaches it.
     networks:
       - default
       - grading
 
-  # Forgejo at its ROOT_URL for the runners and their jobs. Every job fetches
-  # actions and checks out at the URL Forgejo knows itself by,
-  # FORGEJO_PUBLIC_URL, which on a laptop is a .localhost name the proxy
-  # serves only sign-in pages under. On the grading network that name is
-  # this forwarder, which passes the port of that URL to Forgejo whole.
-  # curl, and so git, answers every .localhost name with loopback without
-  # asking DNS, so the runners also give git this forwarder as its HTTP
-  # proxy; Forgejo answers a request for a whole URL as it would the path.
+  # Forgejo at its ROOT_URL for the runner and its jobs, which reach it there
+  # as a grading machine does: through the proxy's forge server, which passes
+  # what machines need. On the grading network the name of
+  # FORGEJO_PUBLIC_URL is this forwarder, which passes the port of that URL
+  # to the proxy.
   forge-host:
     image: alpine/socat:1.8.0.3
     profiles: [app]
     restart: unless-stopped
     command:
       - TCP-LISTEN:${FORGEJO_PUBLIC_PORT},fork,reuseaddr
-      - TCP:forgejo:3000
+      - TCP:proxy:80
     networks:
       default:
       grading:
         aliases:
           - ${FORGEJO_DOMAIN}
+
+  # curl, and so git, answers every .localhost name with loopback without
+  # asking DNS, so the runner and its jobs are given this HTTP proxy, which
+  # asks DNS and so reaches the forwarder. A plain proxy, not the forwarder
+  # itself: the actions' Node clients ask a proxy for a tunnel, which nginx
+  # refuses.
+  forge-proxy:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.20
+        RUN apk add --no-cache tinyproxy
+    image: unicon/forge-proxy:dev
+    profiles: [app]
+    restart: unless-stopped
+    command: [tinyproxy, -d, -c, /etc/tinyproxy.conf]
+    configs:
+      - source: forge-proxy
+        target: /etc/tinyproxy.conf
+    networks: [grading]
 
   # Same build and same tag as backend, so the image is built once and both
   # services run it. The forge checkout beside it is handed to the build as
@@ -117,10 +132,6 @@ services:
         forge: ../forge
     image: unicon/backend:dev
     environment:
-      # The runners' jobs join the grading network, where the proxy is, so a
-      # job reaches the platform at the proxy's name on it. localhost would
-      # be the job's container itself.
-      UNICON_MACHINE_URL: http://proxy
       # Invite mail goes to Mailpit too, the way Forgejo's does above.
       UNICON_MAIL_SMTP_ADDR: mailpit
       UNICON_MAIL_SMTP_PORT: "1025"
@@ -139,9 +150,9 @@ services:
   # Docker, on the grading network, which holds the proxy and the forwarder
   # and no other service of the stack. This is the only place runners and
   # the databases share a Docker daemon; a grading machine is a separate host
-  # (machine/setup.py). Dev only: a job reaches Forgejo's whole web
-  # UI and API through forge-host, and on Docker Desktop also
-  # host.docker.internal and every port this machine publishes.
+  # (machine/setup.py). Dev only: a job reaches the proxy's app server
+  # too, and on Docker Desktop also host.docker.internal and every port this
+  # machine publishes.
   runner-exec:
     image: data.forgejo.org/forgejo/runner:13.2.1
     profiles: [app]
@@ -150,9 +161,7 @@ services:
     command: [forgejo-runner, daemon, --config, /etc/runner.yaml]
     # The runner clones the actions with git too.
     environment:
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: http.proxy
-      GIT_CONFIG_VALUE_0: http://forge-host:${FORGEJO_PUBLIC_PORT}
+      http_proxy: http://forge-proxy:8888
     configs:
       - source: runner-exec
         target: /etc/runner.yaml
@@ -183,9 +192,7 @@ configs:
           UNICON_BOX_USERS: "10000-10099"
           UNICON_CACHE_CAP_BYTES: "10737418240"
           UNICON_DEV_ROOT_DOCKER: "1"
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: http.proxy
-          GIT_CONFIG_VALUE_0: http://forge-host:${FORGEJO_PUBLIC_PORT}
+          http_proxy: http://forge-proxy:8888
       cache: {enabled: false}
       container:
         network: ${COMPOSE_PROJECT_NAME}_grading
@@ -201,3 +208,8 @@ configs:
             uuid: ${DEV_RUNNER_EXEC_UUID}
             token: ${DEV_RUNNER_EXEC_TOKEN}
             labels: ${DEV_RUNNER_EXEC_LABELS:?set by bootstrap}
+  forge-proxy:
+    content: |
+      Port 8888
+      Listen 0.0.0.0
+      LogLevel Warning

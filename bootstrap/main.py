@@ -126,9 +126,10 @@ def main(argv: list[str] | None = None) -> int:
 
         _generate_missing_secrets(values, summary)
         _derive_values(values, development=development)
+        manifest = images.load(images.choose(options.directory, options.images))
+        print(f"images from {manifest.path.name}")
+        values["UNICON_EXEC_IMAGE"] = manifest.exec
         if development:
-            manifest = images.load(images.choose(options.directory, options.images))
-            print(f"images from {manifest.path.name}")
             spec = runners.measured(manifest.exec)
             values.update(runners.labels(manifest.exec, spec))
         relabelled = runners.relabelled(previous, values)

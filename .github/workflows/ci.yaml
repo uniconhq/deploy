@@ -178,20 +178,21 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/openapi.json)" = 404
 
       # What the proxy exposes and nothing more. The forge host answers its
-      # sign-in and account pages; its web UI, its API, token minting and git
-      # over HTTP are 404. The app host serves its listed routes and refuses
-      # the rest. Both carry the security headers on every answer.
+      # sign-in and account pages and what machines read and report with;
+      # its web UI, its API, token minting, git pushes and a git read with a
+      # person's password are 404. The app host serves its listed routes and
+      # refuses the rest. Both carry the security headers on every answer.
       - name: only the listed paths are reachable
         working-directory: deploy
         run: |
           app="http://localhost:8080"
           forge="http://forge.localhost:8080"
           resolve=(--resolve forge.localhost:8080:127.0.0.1)
-          status() { curl -s -o /dev/null -w '%{http_code}' "${resolve[@]}" "$1"; }
+          status() { curl -s -o /dev/null -w '%{http_code}' "${resolve[@]}" "$@"; }
           expect() {
-            got="$(status "$2")"
-            if [ "$got" != "$1" ]; then echo "$2 answered $got, expected $1"; exit 1; fi
-            echo "$1 $2"
+            got="$(status "${@:2}")"
+            if [ "$got" != "$1" ]; then echo "${*:2} answered $got, expected $1"; exit 1; fi
+            echo "$*"
           }
           expect 200 "$app/"
           expect 200 "$app/login"
@@ -239,7 +240,15 @@ jobs:
           expect 404 "$forge/explore"
           expect 404 "$forge/unicon"
           expect 404 "$forge/unicon/x.git/info/refs?service=git-receive-pack"
-          expect 404 "$forge/unicon/x.git/info/refs?service=git-upload-pack"
+          expect 404 "$forge/unicon/x.git/git-receive-pack" -X POST
+          expect 401 "$forge/unicon/x.git/info/refs?service=git-upload-pack"
+          expect 404 "$forge/unicon/x.git/info/refs?service=git-upload-pack" -X POST
+          expect 404 "$forge/unicon/x.git/info/refs?service=git-upload-pack" -u alice:guess
+          expect 404 "$forge/unicon/x.git/info/lfs/objects/batch" -X POST -u alice:guess
+          expect 404 "$forge/unicon/x.git/info/lfs/objects/$(printf '0%.0s' {1..64})" -X PUT
+          expect 404 "$forge/api/actions/runner.v1.RunnerService/FetchTask"
+          expect 404 "$forge/api/v1/repos/o/r/contents/x%2F..%2Fy" --path-as-is
+          expect 404 "$forge/unicon/%2E%2E/api/v1/version" --path-as-is
           curl -fsS "${resolve[@]}" "$forge/user/login" | grep -q unicon.css
           for url in "$app/" "$forge/user/login" "$app/nothing-here"; do
             curl -s -D - -o /dev/null "${resolve[@]}" "$url" > headers.txt

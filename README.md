@@ -9,7 +9,7 @@ grading job runs in. This repo runs them with Forgejo and its Actions runners,
 Garage and Postgres behind one nginx proxy (`proxy/`). `bootstrap/` makes the secrets,
 writes `.env`, starts the services and seeds the forge; it is safe to rerun.
 `images.json` pins that image by digest; no exec is released yet, so it
-pins none and only a local build grades.
+pins none, and bootstrap, which needs one, runs only from a local build.
 
 ## Local development
 

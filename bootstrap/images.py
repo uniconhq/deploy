@@ -1,10 +1,10 @@
 """The image manifest: the one image every grading job runs in, by digest.
 
 `images.json` in this repo is the release manifest. It pins exec, the
-image every job of a grading run runs in: the job container each runner
-label names, which holds exec and what the job's own steps need. A grading
-machine gets it written into the setup script the platform serves
-(machine/setup.py).
+image every job of a grading run runs in, which holds exec and what the
+job's own steps need. Bootstrap writes it to `.env` as UNICON_EXEC_IMAGE,
+which every job names through its run input, and a grading machine gets
+it written into the setup script the platform serves (machine/setup.py).
 
     {"images": {"exec": "ghcr.io/uniconhq/primitive-exec:v5.0.0@sha256:<64 hex>"}}
 
@@ -23,9 +23,10 @@ The image is a reference by digest, because what a stack grades with must
 not change under it: a tag can be moved, a digest cannot. A manifest that
 names a tag with no digest is refused before anything starts.
 
-Every runner label names exec by its digest here, so writing labels
-without it is refused. No exec with what a job's steps need is released
-yet, so the release manifest names none and only a local build grades.
+Bootstrap refuses a manifest with no exec, so a stack is set up only
+once an exec is named. No exec with what a job's steps need is released
+yet, so the release manifest names none and only a local build sets a
+stack up.
 """
 
 from __future__ import annotations
