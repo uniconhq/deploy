@@ -102,8 +102,8 @@ ROOT_DOCKER = ("docker.socket", "docker.service")
 NVIDIA_DRIVER = Path("/proc/driver/nvidia/version")
 """There when NVIDIA's driver is loaded, so the machine has a GPU."""
 CDI_SPEC = Path("/etc/cdi/nvidia.yaml")
-"""NVIDIA's CDI spec, in `/etc`, which the rootless daemon sees from its
-start whenever it is written; `/run` it copies only as it was then."""
+"""NVIDIA's CDI spec, in `/etc`, which outlives a reboot, so it is there
+when the rootless daemon starts; `/run` is wiped at boot."""
 CDI_REFRESH = "nvidia-cdi-refresh.service"
 """The toolkit's service that writes the spec at boot and on each driver
 change."""
@@ -774,7 +774,10 @@ def setup(told: Told) -> int:
     if architecture() not in RUNNER_SHA256:
         raise MachineError(f"no runner is pinned for this machine's {architecture()}")
     gpu = NVIDIA_DRIVER.exists()
-    if gpu and shutil.which("nvidia-ctk") is None:
+    if (
+        gpu
+        and run("systemctl", "cat", CDI_REFRESH, check=False, capture=True).returncode
+    ):
         raise MachineError(
             "NVIDIA's driver is loaded but not its container toolkit: "
             "install nvidia-container-toolkit 1.18 or newer"
@@ -1013,6 +1016,7 @@ def write_cdi_spec() -> None:
     """NVIDIA's CDI spec written to `CDI_SPEC` by the toolkit's own refresh
     service, now and on every later boot or driver change."""
     write(CDI_REFRESH_ENV, f"NVIDIA_CTK_CDI_OUTPUT_FILE_PATH={CDI_SPEC}\n")
+    CDI_SPEC.unlink(missing_ok=True)
     run("systemctl", "restart", CDI_REFRESH, capture=True)
     if not CDI_SPEC.is_file():
         raise MachineError(f"{CDI_REFRESH} wrote no {CDI_SPEC}")
@@ -1586,7 +1590,7 @@ def check_gpus(report: Report) -> None:
     report.check(
         found["gpus"] > 0,
         "a job sees the machine's GPUs",
-        f"{found['gpus']} of {found['gpu_memory_mb']} MB, CUDA {found['cuda']}",
+        f"{found['gpus']} GPUs of {found['gpu_memory_mb']} MB, CUDA {found['cuda']}",
     )
 
 

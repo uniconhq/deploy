@@ -171,7 +171,7 @@ def test_the_daemon_asks_nowhere_and_bounds_each_containers_log(
             "unix:///run/user/1001/unicon-docker/docker.sock",
             "unix:///run/unicon-docker/docker.sock",
         ],
-        # /run the rootless daemon copies only as it was when it started.
+        # /etc outlives a reboot, so the spec is there when the daemon starts.
         "cdi-spec-dirs": ["/etc/cdi"],
     }
     plain = json.loads(machine.daemon_json(1001, "http://forge.lan:8080/"))
@@ -852,7 +852,11 @@ def test_setup_refuses_a_gpu_machine_whose_spec_is_not_written(
     gpu: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(machine, "CDI_SPEC", gpu.with_name("elsewhere.yaml"))
+    # A spec of an earlier setup does not stand for one the refresh wrote.
+    elsewhere = gpu.with_name("elsewhere.yaml")
+    elsewhere.parent.mkdir()
+    elsewhere.write_text("cdiVersion: 0.5.0\n")
+    monkeypatch.setattr(machine, "CDI_SPEC", elsewhere)
 
     with pytest.raises(machine.MachineError, match="wrote no"):
         machine.setup(told(machine))
@@ -866,16 +870,17 @@ def test_setup_refuses_a_gpu_machine_without_the_toolkit(
     gpu: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        machine.shutil,
-        "which",
-        lambda tool: None if tool == "nvidia-ctk" else f"/usr/bin/{tool}",
-    )
+    def run(*command: str, **_: object) -> subprocess.CompletedProcess[str]:
+        stubbed.append(command)
+        found = 1 if command[:2] == ("systemctl", "cat") else 0
+        return subprocess.CompletedProcess(command, found, "", "")
+
+    monkeypatch.setattr(machine, "run", run)
 
     with pytest.raises(machine.MachineError, match="nvidia-container-toolkit"):
         machine.setup(told(machine))
 
-    assert stubbed == []
+    assert stubbed == [("systemctl", "cat", "nvidia-cdi-refresh.service")]
 
 
 def test_the_self_test_checks_a_job_sees_the_gpus(
@@ -895,10 +900,17 @@ def test_the_self_test_checks_a_job_sees_the_gpus(
     )
     machine.check_gpus(report)
 
-    assert report.failed == ["a job sees the machine's GPUs"]
+    def failing() -> str:
+        raise machine.MachineError("docker exited 1: cuInit failed")
+
+    monkeypatch.setattr(machine, "measure_gpus", failing)
+    machine.check_gpus(report)
+
+    assert report.failed == ["a job sees the machine's GPUs"] * 2
     said = capsys.readouterr().out
     assert "not tested: no NVIDIA driver" in said
-    assert "FAIL a job sees the machine's GPUs (0 of 0 MB, CUDA 0)" in said
+    assert "FAIL a job sees the machine's GPUs (0 GPUs of 0 MB, CUDA 0)" in said
+    assert "FAIL a job sees the machine's GPUs (docker exited 1: cuInit failed)" in said
 
 
 def test_the_command_takes_no_token(machine: ModuleType) -> None:

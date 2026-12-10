@@ -82,7 +82,7 @@ rm -rf /etc/unicon /var/lib/unicon-runner /usr/local/bin/forgejo-runner \
   /etc/systemd/system/user-$uid.slice.d \
   /etc/systemd/system/user@.service.d/delegate.conf \
   /etc/tmpfiles.d/unicon-docker.conf /etc/apparmor.d/unicon-rootlesskit \
-  /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env
+  /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env /etc/cdi/nvidia.yaml
 systemctl daemon-reload
 ```
 
