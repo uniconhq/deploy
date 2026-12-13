@@ -833,10 +833,12 @@ def test_setup_gives_a_gpu_machines_jobs_its_gpus(
     # The spec is in place before the daemon starts, and the GPUs are
     # measured in the self-test's image once it is pulled, as setup holds no
     # exec.
-    measure = ("docker", "run", "--rm", "--device", "nvidia.com/gpu=all")
-    measure += ("--entrypoint", "python3", machine.SELF_TEST_IMAGE, "-I", "-c")
+    device = ("--device", "nvidia.com/gpu=all", "--entrypoint", "python3")
+    image = (machine.SELF_TEST_IMAGE, "-I", "-c", machine.GPU_MEASURE)
     assert stubbed.index(REFRESH) < stubbed.index(("start_daemon",))
-    assert stubbed.index(("pull",)) < stubbed.index((*measure, machine.GPU_MEASURE))
+    assert stubbed.index(("pull",)) < stubbed.index(
+        ("docker", "run", "--rm", *device, *image)
+    )
     config = (tmp_path / "runner_state" / "config.yml").read_text()
     assert config == machine.runner_config(
         told(machine, address="203.0.113.12"),
