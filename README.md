@@ -77,11 +77,12 @@ $COMPOSE exec -T backend unicon-forge reconcile
 ```
 
 A grading machine is a separate Ubuntu 24.04 machine or VM. On Unicon's
-Machines page, "Add machine" shows one line to run on it as root, which
-downloads [machine/setup.py](machine/setup.py) and runs it. The script asks
-for the runner's token, which the page shows too. It sets up rootless
-Docker, a network wall and one Forgejo runner, which starts only if the
-self-test passes. Run the same line again after each exec release.
+Machines page, "Add machine", given the machine's name, shows one line to
+run on it as root, which downloads [machine/setup.py](machine/setup.py) and
+runs it. The script asks for the runner's token, which the page shows too.
+It sets up rootless Docker, a network wall and one Forgejo runner, which
+starts only if the self-test passes. A new exec reaches it with its next
+job, from Forgejo's registry.
 [machine/README.md](machine/README.md) says what it changes and checks,
 and how to remove it.
 

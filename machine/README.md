@@ -38,9 +38,9 @@ capped there. Each container's log is capped at 20 MB.
 
 Each job names the exec image it runs in, which the machine pulls from
 Forgejo, through the wall, with the job's own token, so a new exec release
-reaches the machine with its next job. Once a day `unicon-prune` removes
-every image but the two newest and the self-test's, `python:3.14-slim`,
-exec's own base, which setup pulls.
+reaches the machine with its next job. At setup and once a day after,
+`unicon-prune` removes every image but the two newest and the
+self-test's, `python:3.14-slim`, exec's own base, which setup pulls.
 
 ## What it checks
 
