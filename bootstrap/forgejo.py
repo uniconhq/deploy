@@ -227,16 +227,17 @@ class Forgejo:
         auth: tuple[str, str] | None = None,
         token: str | None = None,
         body: Any = None,
+        root: str = API_INSIDE_THE_CONTAINER,
     ) -> tuple[int, Any]:
-        """One API call from inside the container. Returns the status and the
-        decoded body, or None for an empty one.
+        """One API call from inside the container, to `root` and `path`.
+        Returns the status and the decoded body, or None for an empty one.
         """
         output = self._compose.execute(
             self._service,
             "curl",
             "--config",
             "-",
-            stdin=curl_config(method, path, auth=auth, token=token, body=body),
+            stdin=curl_config(method, root + path, auth=auth, token=token, body=body),
         )
         text, _, status = output.rpartition("\n")
         try:
@@ -248,7 +249,7 @@ class Forgejo:
 
 def curl_config(
     method: str,
-    path: str,
+    url: str,
     *,
     auth: tuple[str, str] | None,
     token: str | None,
@@ -258,7 +259,7 @@ def curl_config(
     curl's configuration file wants it. Written to curl's standard input.
     """
     lines = [
-        f"url = {_quoted(API_INSIDE_THE_CONTAINER + path)}",
+        f"url = {_quoted(url)}",
         f"request = {_quoted(method)}",
         "silent",
         "show-error",

@@ -63,8 +63,9 @@ x-backend-env: &backend-env
   UNICON_S3_SECRET_KEY: ${UNICON_S3_SECRET_KEY}
   UNICON_S3_RESULTS_BUCKET: unicon-results
   UNICON_S3_UPLOADS_BUCKET: unicon-uploads
-  # exec's image by digest, which every job of a run names, from the image
-  # manifest; bootstrap writes it on every run.
+  # exec's copy in Forgejo's registry by digest, on Forgejo's hostname,
+  # which every job of a run names and pulls with its own token; bootstrap
+  # copies the exec the image manifest names and writes it on every run.
   UNICON_EXEC_IMAGE: ${UNICON_EXEC_IMAGE:?set by bootstrap}
   # The most bytes one step's artifact may be (see .env.example).
   UNICON_ARTIFACT_MAX: ${UNICON_ARTIFACT_MAX}
@@ -226,10 +227,9 @@ services:
     # The site file is a template: the image fills in ${FORGE_HOST}, the
     # hostname Forgejo is served under, ${APP_URL}, where the forge's sign-out
     # sends the browser back to, the two caps on live streams,
-    # ${ARTIFACT_MAX}, the most a job's artifact may be, and ${EXEC_IMAGE},
-    # which the served setup script gets written in, and the filter keeps it
-    # from touching any other dollar sign in the file, which are all nginx's
-    # own. main.conf sizes the connections those caps fit in.
+    # and ${ARTIFACT_MAX}, the most a job's artifact may be, and the filter
+    # keeps it from touching any other dollar sign in the file, which are all
+    # nginx's own. main.conf sizes the connections those caps fit in.
     # forwarded.conf and download.conf, which the site includes, have nothing
     # to fill in and are mounted as they are, outside conf.d, which main.conf
     # includes whole, and so is the setup script.
@@ -245,8 +245,7 @@ services:
       LIVE_STREAMS: ${UNICON_LIVE_STREAMS:-3000}
       LIVE_STREAMS_PER_ADDRESS: ${UNICON_LIVE_STREAMS_PER_ADDRESS:-1000}
       ARTIFACT_MAX: ${UNICON_ARTIFACT_MAX:?set in .env}
-      EXEC_IMAGE: ${UNICON_EXEC_IMAGE:?set by bootstrap}
-      NGINX_ENVSUBST_FILTER: ^(FORGE_HOST|APP_URL|LIVE_STREAMS|LIVE_STREAMS_PER_ADDRESS|ARTIFACT_MAX|EXEC_IMAGE)$$
+      NGINX_ENVSUBST_FILTER: ^(FORGE_HOST|APP_URL|LIVE_STREAMS|LIVE_STREAMS_PER_ADDRESS|ARTIFACT_MAX)$$
     # Above the 16384 descriptors main.conf lets each worker open, whatever
     # the Docker host's default.
     ulimits:

@@ -1,10 +1,10 @@
 """The image manifest: the one image every grading job runs in, by digest.
 
-`images.json` in this repo is the release manifest. It pins exec, the
-image every job of a grading run runs in, which holds exec and what the
-job's own steps need. Bootstrap writes it to `.env` as UNICON_EXEC_IMAGE,
-which every job names through its run input, and a grading machine gets
-it written into the setup script the platform serves (machine/setup.py).
+`images.json` in this repo is the release manifest. It pins exec as
+released, the image every job of a grading run runs in, which holds exec
+and what the job's own steps need. Bootstrap copies it into Forgejo's own
+registry and writes that copy to `.env` as UNICON_EXEC_IMAGE, which every
+job names through its run input (exec_copy.py).
 
     {"images": {"exec": "ghcr.io/uniconhq/primitive-exec:v5.0.0@sha256:<64 hex>"}}
 

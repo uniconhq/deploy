@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from bootstrap import images, main
+from bootstrap import images
 from bootstrap.images import ManifestError
 
 DEPLOY = Path(__file__).resolve().parent.parent
@@ -28,7 +28,7 @@ def _write(path: Path, document: Any) -> Path:
 
 def test_the_release_manifest_loads_with_no_exec_yet() -> None:
     """No exec with what a job's steps need is released, so the release
-    manifest loads, and only writing labels from it is refused."""
+    manifest loads, and only reading its exec is refused."""
     manifest = images.load(DEPLOY / images.RELEASE_MANIFEST)
 
     with pytest.raises(ManifestError, match="has no exec"):
@@ -86,12 +86,3 @@ def test_the_local_manifest_is_read_when_a_build_wrote_one(tmp_path: Path) -> No
     (tmp_path / "images.local.json").write_text("{}")
     assert images.choose(tmp_path, None) == tmp_path / "images.local.json"
     assert images.choose(tmp_path, Path("other.json")) == tmp_path / "other.json"
-
-
-def test_a_manifest_named_off_a_development_stack_is_refused(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit):
-        main.main(["-f", "compose.yaml", "--images", "images.json"])
-
-    assert "only a development stack" in capsys.readouterr().err

@@ -108,6 +108,24 @@ class Compose:
             return str(row["ID"])
         return None
 
+    def address(self, service: str) -> str:
+        """The address of this service's container on the project's own
+        network, which this machine reaches."""
+        container = self.container_id(service)
+        assert container is not None
+        network = f"{self.project()}_default"
+        found = self._run(
+            f"inspect {service}",
+            [
+                "docker",
+                "inspect",
+                "--format",
+                f'{{{{(index .NetworkSettings.Networks "{network}").IPAddress}}}}',
+                container,
+            ],
+        )
+        return found.strip()
+
     def volume_exists(self, name: str) -> bool:
         """Whether a named Docker volume is present. The name is the full one
         Docker holds, so it carries the compose project prefix."""

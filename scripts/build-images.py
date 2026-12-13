@@ -2,14 +2,13 @@
 checkout beside this one, and write the local image manifest bootstrap
 reads.
 
-Every runner label names exec's image by digest, and a digest is what a
+Bootstrap copies exec into Forgejo by its digest, and a digest is what a
 registry says an image is, so a development machine needs a registry to get
 a real one. This starts one on this machine, `registry:2` on 127.0.0.1:5000,
 in a container of its own outside the compose stack, with its images in the
 volume `unicon-registry` so they survive a restart. Docker trusts a registry
-on localhost over plain HTTP without being told, and the daemon pulls from
-it by digest the same way it would from ghcr.io, which is what a runner
-does. Nothing is pushed anywhere else.
+on localhost over plain HTTP without being told. Bootstrap copies from it
+as it would from ghcr.io. Nothing is pushed anywhere else.
 
 It builds exec from ../primitive-exec (its Dockerfile at the root), pushes
 it to the registry, reads back the digest the push gave it, and writes
@@ -30,8 +29,8 @@ Docker holds the image, which bootstrap then finds without a pull.
 
 The checkout is built as it is on disk, committed or not, so a change in
 exec is one build and one bootstrap away from a grading. An image whose
-build did not change keeps its digest. A new digest is a new label, which
-bootstrap writes and recreates each running runner with. That is why the build attaches
+build did not change keeps its digest. A new digest is a new copy, which
+bootstrap makes and the backend's jobs then name. That is why the build attaches
 no provenance or SBOM attestation: each carries the time of the build, so
 every build would be a new digest even when nothing changed.
 """

@@ -10,6 +10,9 @@ Garage and Postgres behind one nginx proxy (`proxy/`). `bootstrap/` makes the se
 writes `.env`, starts the services and seeds the forge; it is safe to rerun.
 `images.json` pins that image by digest; no exec is released yet, so it
 pins none, and bootstrap, which needs one, runs only from a local build.
+Bootstrap copies it into Forgejo's own container registry, keeping its
+digest, and every grading job pulls it from there, so a grading machine
+needs nothing past Forgejo.
 
 ## Local development
 

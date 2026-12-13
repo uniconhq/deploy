@@ -1,8 +1,6 @@
 """The development stack's runner: compose.dev.yaml runs one exec runner on
 this machine's Docker, which takes every job. Bootstrap registers it at
-Forgejo as an instance runner and writes its id and token to .env, and
-writes its labels, every one naming exec's image by its digest, since a job
-runs in the image its runner's label names.
+Forgejo as an instance runner and writes its id, token and labels to .env.
 
 The labels say what the machine is, as a grading machine's setup writes
 them: `mem-<n>gb`, `cores-<n>` and `disk-<n>gb` for every whole amount up
@@ -23,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from bootstrap.forgejo import Forgejo, ForgejoError
-from bootstrap.images import is_by_digest
 
 
 def _setup_script() -> Any:
@@ -44,23 +41,17 @@ RUNNERS_PATH = "/admin/actions/runners"
 OURS = "ours"
 
 
-def labels(exec_image: str, spec: Any) -> dict[str, str]:
+def labels(spec: Any) -> dict[str, str]:
     """DEV_RUNNER_EXEC_LABELS, a JSON list the runner's config takes as it
     is."""
-    if not is_by_digest(exec_image):
-        raise ValueError(f"the exec image {exec_image} is not named by its digest")
-    names = SETUP.label_names(spec, OURS)
-    return {
-        "DEV_RUNNER_EXEC_LABELS": json.dumps(
-            [f"{name}:docker://{exec_image}" for name in names]
-        )
-    }
+    return {"DEV_RUNNER_EXEC_LABELS": json.dumps(SETUP.label_names(spec, OURS))}
 
 
 def measured(exec_image: str) -> Any:
     """What Docker's machine has: its memory less setup's `SYSTEM_MB`, its CPUs,
     and the free space under its data root, read from inside the machine
-    with exec's image, since Docker Desktop keeps it in a VM."""
+    with exec's image, already on it, since Docker Desktop keeps it in a
+    VM."""
     info = json.loads(_docker("info", "--format", "{{json .}}"))
     root = info["DockerRootDir"]
     free = _docker(

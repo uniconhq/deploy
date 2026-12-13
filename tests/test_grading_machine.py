@@ -5,8 +5,8 @@ runner's settings and units; the cache's cap and what is left of the disk;
 the cgroup option that keeps a box's memory kill off its step. It refuses
 what it is given wrong before anything changes, asks for the token once,
 sets a machine up closed, the runner disabled first and enabled only once
-the self-test passes, and keeps only the exec image, with what each runs
-stubbed.
+the self-test passes, and bounds the exec images a machine pulls, with
+what each runs stubbed.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from typing import Any
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "machine" / "setup.py"
-EXEC = "ghcr.io/uniconhq/primitive-exec@sha256:" + "e" * 64
 SERVER = "https://forge.example.org"
 UUID = "4f2c1e8a-9b3d-4c5e-8f7a-1b2c3d4e5f60"
 CGROUP_LINE = (
@@ -41,11 +40,6 @@ def machine() -> ModuleType:
     sys.modules["machine_setup"] = module
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture
-def with_exec(machine: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(machine, "EXEC_IMAGE", EXEC)
 
 
 def told(machine: ModuleType, **changed: str) -> Any:
@@ -67,14 +61,6 @@ def test_a_machine_says_at_least_each_amount_it_has(machine: ModuleType) -> None
     ]
 
 
-def test_the_exec_image_is_one_line_for_the_platform_to_fill() -> None:
-    lines = SCRIPT.read_text().splitlines()
-
-    assert [line for line in lines if line.startswith("EXEC_IMAGE")] == [
-        'EXEC_IMAGE = ""'
-    ]
-
-
 @pytest.mark.parametrize(
     ("changed", "refusal"),
     [
@@ -86,15 +72,10 @@ def test_the_exec_image_is_one_line_for_the_platform_to_fill() -> None:
     ],
 )
 def test_what_it_is_given_wrong_is_refused(
-    machine: ModuleType, with_exec: None, changed: dict[str, str], refusal: str
+    machine: ModuleType, changed: dict[str, str], refusal: str
 ) -> None:
     with pytest.raises(machine.MachineError, match=refusal):
         told(machine, **changed).check()
-
-
-def test_a_copy_that_names_no_exec_image_is_refused(machine: ModuleType) -> None:
-    with pytest.raises(machine.MachineError, match="names no exec image"):
-        told(machine).check()
 
 
 def test_the_server_is_reached_at_its_pinned_address_and_port(
@@ -147,7 +128,7 @@ def test_the_pinned_names_replace_their_own_block_and_nothing_else(
 def test_the_daemon_asks_nowhere_and_bounds_each_containers_log(
     machine: ModuleType,
 ) -> None:
-    assert json.loads(machine.daemon_json(1001)) == {
+    assert json.loads(machine.daemon_json(1001, SERVER)) == {
         "dns": ["192.0.2.1"],
         "log-driver": "json-file",
         "log-opts": {"max-size": "10m", "max-file": "2"},
@@ -159,13 +140,15 @@ def test_the_daemon_asks_nowhere_and_bounds_each_containers_log(
             "unix:///run/unicon-docker/docker.sock",
         ],
     }
+    plain = json.loads(machine.daemon_json(1001, "http://forge.lan:8080/"))
+    assert plain["insecure-registries"] == ["forge.lan:8080"]
     unit = machine.daemon_unit()
     assert "--config-file %h/.config/docker/daemon.json\n" in unit
     assert "Delegate=yes\n" in unit and "Type=notify\n" in unit
 
 
-def test_the_runner_connects_as_its_runner_with_labels_naming_exec(
-    machine: ModuleType, with_exec: None
+def test_the_runner_connects_as_its_runner_with_its_labels(
+    machine: ModuleType,
 ) -> None:
     pinned = told(machine, address="203.0.113.12")
     spec = machine.Spec(2900, 2, 3)
@@ -178,10 +161,7 @@ def test_the_runner_connects_as_its_runner_with_labels_naming_exec(
                 "url": SERVER,
                 "uuid": UUID,
                 "token": "the-token",
-                "labels": [
-                    f"{name}:docker://{EXEC}"
-                    for name in machine.label_names(spec, "org-7")
-                ],
+                "labels": machine.label_names(spec, "org-7"),
             }
         }
     }
@@ -197,9 +177,7 @@ def test_the_runner_connects_as_its_runner_with_labels_naming_exec(
     assert container["options"] == "--add-host=forge.example.org:203.0.113.12"
 
 
-def test_the_token_is_kept_only_for_the_same_runner(
-    machine: ModuleType, with_exec: None
-) -> None:
+def test_the_token_is_kept_only_for_the_same_runner(machine: ModuleType) -> None:
     config = machine.runner_config(
         told(machine, address="203.0.113.12"), "the-token", machine.Spec(2048, 1, 1), 1
     )
@@ -448,25 +426,31 @@ def test_the_subordinate_ids_are_counted_over_every_range(
     assert machine.subordinate_count(table, "unicon-grader") == 70000
 
 
-def test_an_update_keeps_only_the_exec_image(
-    machine: ModuleType, monkeypatch: pytest.MonkeyPatch
+def test_old_exec_images_go_daily_but_the_newest_two_and_the_self_tests(
+    machine: ModuleType, tmp_path: Path
 ) -> None:
-    done: list[tuple[str, ...]] = []
+    service, timer = machine.prune_units()
+    command = service.split("ExecStart=-/bin/sh -c '", 1)[1].rsplit("'", 1)[0]
+    images = tmp_path / "images"
+    images.write_text("new\nnew\nself\nlast\nold\nolder\n")
+    docker = tmp_path / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        f'case "$1 $2" in "image ls") cat {images};; '
+        '"image inspect") echo self;; '
+        f'"image rm") shift 2; echo "$@" > {tmp_path / "removed"};; esac\n'
+    )
+    docker.chmod(0o755)
 
-    def docker(*arguments: str, **_: object) -> str:
-        done.append(arguments)
-        if arguments[:2] == ("image", "inspect"):
-            return "sha256:new\n"
-        if arguments[:2] == ("image", "ls"):
-            return "sha256:old\nsha256:new\nsha256:old\nsha256:runner\n"
-        return ""
+    # systemd reads `$$` as `$`.
+    subprocess.run(
+        ["sh", "-c", command.replace("$$", "$")],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        check=True,
+    )
 
-    monkeypatch.setattr(machine, "docker", docker)
-
-    machine.keep_only(EXEC)
-
-    assert done[0] == ("container", "prune", "--force")
-    assert done[-1] == ("image", "rm", "--force", "sha256:old", "sha256:runner")
+    assert (tmp_path / "removed").read_text() == "old older\n"
+    assert "OnCalendar=daily\n" in timer
 
 
 # Setup's order, with everything it runs stubbed.
@@ -475,7 +459,6 @@ def test_an_update_keeps_only_the_exec_image(
 @pytest.fixture
 def stubbed(
     machine: ModuleType,
-    with_exec: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[tuple[str, ...]]:
@@ -533,7 +516,7 @@ def stubbed(
         "count_kills_locally",
         "start_daemon",
         "pull",
-        "keep_only",
+        "clear_leftovers",
         "install_runner",
     ):
         monkeypatch.setattr(machine, name, step(name))
@@ -579,7 +562,14 @@ KILL = ("docker", "kill", "c1", "c2")
 STOP_DAEMON = ("as", "systemctl", "--user", "stop", "unicon-docker.service")
 WALL_DOWN = ("systemctl", "stop", "unicon-wall.service")
 WALL_UP = ("systemctl", "restart", "unicon-wall.service")
-ENABLE_RUNNER = ("systemctl", "enable", "--now", "unicon-runner.service")
+ENABLE_RUNNER = (
+    "systemctl",
+    "enable",
+    "--now",
+    "unicon-runner.service",
+    "unicon-prune.timer",
+)
+PRUNE = ("systemctl", "start", "unicon-prune.service")
 
 
 def passing(done: list[tuple[str, ...]], answer: int = 0) -> Any:
@@ -605,11 +595,11 @@ def test_setup_enables_the_runner_last_once_the_self_test_passes(
     order = [stubbed.index(each) for each in (KILL, STOP_DAEMON, WALL_DOWN)]
     assert order == sorted(order)
     # The daemon starts after /etc is written, which rootlesskit copies as
-    # it starts, and the old images go once the new exec is pulled.
+    # it starts, and pulls the self-test's image before the wall is up.
     assert stubbed.index(WALL_DOWN) < stubbed.index(("start_daemon",))
-    assert stubbed.index(("pull",)) < stubbed.index(("keep_only",))
-    assert stubbed.index(("start_daemon",)) < stubbed.index(WALL_UP)
-    assert stubbed[-2:] == [("self_test",), ENABLE_RUNNER]
+    assert stubbed.index(("start_daemon",)) < stubbed.index(("pull",))
+    assert stubbed.index(("pull",)) < stubbed.index(WALL_UP)
+    assert stubbed[-3:] == [("self_test",), ENABLE_RUNNER, PRUNE]
 
 
 def test_setup_run_again_looks_forgejo_up_past_its_old_pin(
@@ -685,7 +675,7 @@ def test_setup_run_again_keeps_the_token(
     written = json.loads((tmp_path / "runner_state" / "config.yml").read_text())
     connection = written["server"]["connections"]["forgejo"]
     assert connection["token"] == "the-token"
-    assert f"ours:docker://{EXEC}" in connection["labels"]
+    assert "ours" in connection["labels"]
 
 
 def test_setup_leaves_the_runner_disabled_when_the_self_test_fails(

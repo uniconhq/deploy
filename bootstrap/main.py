@@ -11,15 +11,16 @@ interrupted run can be resumed by running it again.
 After the accounts and the OAuth application, and before the proxy lets
 anyone sign up, the orgs `actions` and `forgejo` get the copies of the
 actions every job uses, each `main` at its pin (actions.py). Then the forge
-gets the platform org and its package store. The platform makes no
-workflows: an organiser picks or makes one for each task, and a
-development stack's seed makes its own through the API (devseed).
+gets the platform org, its package store and exec's copy in its container
+registry, the exec the image manifest names (images.py, exec_copy.py),
+which UNICON_EXEC_IMAGE names. The platform makes no workflows: an
+organiser picks or makes one for each task, and a development stack's seed
+makes its own through the API (devseed).
 
 On a development stack, the one whose compose files include compose.dev.yaml,
 bootstrap also registers the runner that overlay runs at Forgejo, writes
 its id, token and labels to .env, the labels measured from this machine's
-Docker (runners.py), each naming exec's image by its digest in the image
-manifest (images.py), and brings it up to it.
+Docker (runners.py), and brings it up to it.
 
 Garage holds Forgejo's bucket, FORGEJO_LFS_BUCKET, with every file a person
 uploads, and the backend's two, UNICON_BUCKETS. Nothing a browser sends
@@ -53,6 +54,7 @@ import httpx
 from bootstrap import (
     actions,
     envfile,
+    exec_copy,
     images,
     postgres,
     runners,
@@ -128,10 +130,12 @@ def main(argv: list[str] | None = None) -> int:
         _derive_values(values, development=development)
         manifest = images.load(images.choose(options.directory, options.images))
         print(f"images from {manifest.path.name}")
-        values["UNICON_EXEC_IMAGE"] = manifest.exec
+        values["UNICON_EXEC_IMAGE"] = exec_copy.copy_name(
+            manifest.exec, values["FORGEJO_PUBLIC_URL"]
+        )
         if development:
             spec = runners.measured(manifest.exec)
-            values.update(runners.labels(manifest.exec, spec))
+            values.update(runners.labels(spec))
         relabelled = runners.relabelled(previous, values)
         envfile.write(env_path, template, values)
 
@@ -144,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         _copy_actions(compose, values, summary)
 
         _seed_platform(compose, values, summary)
+        _copy_exec(compose, values, summary, manifest.exec)
 
         compose.up("proxy")
         if development:
@@ -198,7 +203,7 @@ def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         type=Path,
         default=None,
         help=(
-            f"the image manifest the dev runners' labels name. Default: "
+            f"the image manifest naming the exec to copy into Forgejo. Default: "
             f"{images.LOCAL_MANIFEST} when a local build wrote it, otherwise "
             f"{images.RELEASE_MANIFEST}"
         ),
@@ -206,11 +211,6 @@ def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     options = parser.parse_args(argv)
     if options.file is None:
         options.file = ["compose.yaml", "compose.dev.yaml"]
-    if options.images is not None and not is_development(options.file):
-        parser.error(
-            "--images names the dev runners' images, and only a "
-            "development stack has them"
-        )
     return options
 
 
@@ -490,6 +490,18 @@ def _seed_platform(compose: Compose, values: dict[str, str], summary: Summary) -
         "package store unicon/packages",
         repos.ensure_repository(PLATFORM_ORG, "packages"),
     )
+
+
+def _copy_exec(
+    compose: Compose, values: dict[str, str], summary: Summary, source: str
+) -> None:
+    """exec's copy in the platform org's container registry."""
+    print("copying exec into forgejo")
+    forgejo = Forgejo(compose, "forgejo")
+    copied = exec_copy.ensure_copy(
+        compose, forgejo, values["UNICON_FORGE_ADMIN_TOKEN"], source
+    )
+    summary.record(f"exec copy {exec_copy.REPOSITORY}", copied)
 
 
 def _register_dev_runners(

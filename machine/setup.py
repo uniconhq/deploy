@@ -9,8 +9,9 @@ apart, the runner's token, which this script asks for:
     sudo python3 setup.py self-test
 
 The machine runs one Forgejo runner, which takes one job at a time, every
-job of its owner's, in the exec image `EXEC_IMAGE`. Its labels say what
-the machine has, measured here (`FAMILIES`). What it changes and checks is
+job of its owner's, each in the exec image the job names, which the
+machine pulls from Forgejo with the job's token. Its labels say what the
+machine has, measured here (`FAMILIES`). What it changes and checks is
 in the README beside this script. It stays within Python 3.12's standard
 library, the one Ubuntu 24.04 ships.
 """
@@ -38,9 +39,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-EXEC_IMAGE = ""
-"""The exec image every job runs in, by digest: written in when the
-platform serves this file, so it is the platform's own."""
+SELF_TEST_IMAGE = (
+    "docker.io/library/python:3.14-slim"
+    "@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6"
+)
+"""What the self-test's containers run: exec's own base image."""
 RUNNER_IMAGE = (
     "data.forgejo.org/forgejo/runner:13.2.1"
     "@sha256:568cea8c15ddc01fc8f330124892f572af7db37fa28344a2c1914405793bf61d"
@@ -87,6 +90,7 @@ RUNNER_STATE = Path("/var/lib/unicon-runner")
 RUNNER_CONFIG = RUNNER_STATE / "config.yml"
 UNITS = Path("/etc/systemd/system")
 RUNNER_UNIT = "unicon-runner.service"
+PRUNE_UNIT = "unicon-prune"
 CGROUP_UNIT = UNITS / "unicon-cgroup.service"
 HOSTS = Path("/etc/hosts")
 CGROUP = Path("/sys/fs/cgroup")
@@ -113,7 +117,6 @@ NO_LOGIN = ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false"
 FIRST_PERSON_UID = 1000
 """The first uid `useradd` gives a user it is not told is a system user."""
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
-PINNED = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
 # The kernel settings a box's own filter leaves open, with the least each
 # may be: unprivileged BPF refused, perf events refused to every
 # unprivileged user, userfaultfd for user-mode faults only or not built.
@@ -235,10 +238,6 @@ class Told:
             raise MachineError(f"--uuid {self.uuid!r} is not a uuid") from error
         if not LABEL.fullmatch(self.owner):
             raise MachineError(f"--owner {self.owner!r} is not a label")
-        if not PINNED.fullmatch(EXEC_IMAGE):
-            raise MachineError(
-                "this copy names no exec image: download it again from Unicon"
-            )
 
 
 def taken(user: str, home: Path, *, system: bool) -> bool:
@@ -316,12 +315,14 @@ def runtime_folder(uid: int) -> str:
     return f"/run/user/{uid}/unicon-docker"
 
 
-def daemon_json(uid: int) -> str:
+def daemon_json(uid: int, server: str) -> str:
     """The daemon's settings: a lookup goes nowhere, each container's log
-    is bounded, and its sockets are its runtime folder's and the one the
-    runner reaches."""
+    is bounded, its sockets are its runtime folder's and the one the runner
+    reaches, and Forgejo's registry is reached as Forgejo is, over plain
+    HTTP when its URL is."""
     runtime = runtime_folder(uid)
-    document = {
+    parts = urlsplit(server)
+    document: dict[str, object] = {
         "dns": [NOWHERE],
         "log-driver": "json-file",
         "log-opts": LOG_OPTS,
@@ -332,6 +333,8 @@ def daemon_json(uid: int) -> str:
         "group": "root",
         "hosts": [f"unix://{runtime}/docker.sock", f"unix://{DAEMON_SOCKET}"],
     }
+    if parts.scheme == "http":
+        document["insecure-registries"] = [parts.netloc]
     return json.dumps(document, indent=2) + "\n"
 
 
@@ -374,8 +377,7 @@ def runner_config(told: Told, token: str, spec: Spec, cap: int) -> str:
     time, the box users and the cache's cap given to every job, a job's
     container privileged, as exec is, mounting the cache's volume alone and
     finding the server by its pinned address, and the runner's connection
-    to Forgejo with every label naming the exec image."""
-    labels = [f"{name}:docker://{EXEC_IMAGE}" for name in label_names(spec, told.owner)]
+    to Forgejo with its labels. Every job names its own image."""
     document = {
         "log": {"level": "info"},
         "runner": {
@@ -398,7 +400,7 @@ def runner_config(told: Told, token: str, spec: Spec, cap: int) -> str:
                     "url": told.server,
                     "uuid": told.uuid,
                     "token": token,
-                    "labels": labels,
+                    "labels": label_names(spec, told.owner),
                 }
             }
         },
@@ -545,6 +547,36 @@ def runner_unit(uid: int) -> str:
         "[Install]\n"
         "WantedBy=multi-user.target\n"
     )
+
+
+def prune_units() -> tuple[str, str]:
+    """A daily removal of every image but the self-test's and the two
+    newest, so the exec images each new release brings stay bounded; one
+    in use is not removed."""
+    # systemd reads `$$` as `$`.
+    kept = f"$$(docker image inspect --format {{{{.Id}}}} {SELF_TEST_IMAGE})"
+    old = (
+        "docker image ls --quiet --no-trunc | uniq"
+        f' | grep -vxF "{kept}" | tail -n +3 | xargs -r docker image rm'
+    )
+    service = (
+        "[Unit]\n"
+        "Description=Unicon: remove old exec images\n\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        f"Environment=DOCKER_HOST=unix://{DAEMON_SOCKET}\n"
+        f"ExecStart=-/bin/sh -c '{old}'\n"
+    )
+    timer = (
+        "[Unit]\n"
+        "Description=Unicon: remove old exec images daily\n\n"
+        "[Timer]\n"
+        "OnCalendar=daily\n"
+        "Persistent=true\n\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n"
+    )
+    return service, timer
 
 
 def slice_memory(memory_mb: int) -> int:
@@ -719,10 +751,10 @@ def setup(told: Told) -> int:
         f"d {SOCKET_DIRECTORY} 0750 {GRADER_USER} {GRADER_USER} -\n",
     )
     run("systemd-tmpfiles", "--create", str(SOCKET_TMPFILES))
-    write_daemon(grader)
+    write_daemon(grader, told.server)
     start_daemon(uid)
-    pull(EXEC_IMAGE)
-    keep_only(EXEC_IMAGE)
+    pull(SELF_TEST_IMAGE)
+    clear_leftovers()
     install_runner()
     if docker_done("volume", "inspect", CACHE_VOLUME, check=False).returncode:
         docker("volume", "create", CACHE_VOLUME)
@@ -751,6 +783,9 @@ def setup(told: Told) -> int:
     os.chown(RUNNER_CONFIG, runner.pw_uid, runner.pw_gid, follow_symlinks=False)
     write(TOLD, json.dumps(asdict(told), indent=2) + "\n")
     write(UNITS / RUNNER_UNIT, runner_unit(uid))
+    service, timer = prune_units()
+    write(UNITS / f"{PRUNE_UNIT}.service", service)
+    write(UNITS / f"{PRUNE_UNIT}.timer", timer)
     write(
         UNITS / f"user-{uid}.slice.d" / "unicon-memory.conf", slice_drop_in(memory_mb)
     )
@@ -759,7 +794,10 @@ def setup(told: Told) -> int:
     if self_test() != 0:
         say("the self-test failed, so the runner is not enabled")
         return 1
-    run("systemctl", "enable", "--now", RUNNER_UNIT, capture=True)
+    run(
+        "systemctl", "enable", "--now", RUNNER_UNIT, f"{PRUNE_UNIT}.timer", capture=True
+    )
+    run("systemctl", "start", f"{PRUNE_UNIT}.service", capture=True)
     say(
         f"runner started: {spec.memory_mb} MB, {spec.cores} cores, "
         f"{spec.disk_gb} GB of disk, owner {told.owner}"
@@ -881,12 +919,12 @@ def count_kills_locally(uid: int) -> None:
         say(f"warning: {CGROUP} did not take {LOCAL_EVENTS}; the self-test says why")
 
 
-def write_daemon(grader: pwd.struct_passwd) -> None:
+def write_daemon(grader: pwd.struct_passwd, server: str) -> None:
     """The daemon's settings and unit, as the throwaway user, whose folder
     it is: root writing there would follow whatever links it left."""
     home = Path(grader.pw_dir)
     for folder, name, text in (
-        (home / ".config/docker", "daemon.json", daemon_json(grader.pw_uid)),
+        (home / ".config/docker", "daemon.json", daemon_json(grader.pw_uid, server)),
         (home / ".config/systemd/user", DAEMON_UNIT, daemon_unit()),
     ):
         as_user(
@@ -931,10 +969,9 @@ def pull(image: str, tries: int = 3) -> None:
             time.sleep(5)
 
 
-def keep_only(image: str) -> None:
-    """Every stopped container, every volume but the cache, left by a job
-    cut off before the runner's own cleanup, and every image but `image`
-    removed, so an update of exec leaves only the new one on the disk."""
+def clear_leftovers() -> None:
+    """Every stopped container and every volume but the cache, left by a
+    job cut off before the runner's own cleanup, removed."""
     docker("container", "prune", "--force")
     volumes = [
         found
@@ -943,14 +980,6 @@ def keep_only(image: str) -> None:
     ]
     if volumes:
         docker("volume", "rm", "--force", *volumes)
-    kept = docker("image", "inspect", "--format", "{{.Id}}", image).strip()
-    others = [
-        found
-        for found in docker("image", "ls", "--quiet", "--no-trunc").split()
-        if found != kept
-    ]
-    if others:
-        docker("image", "rm", "--force", *dict.fromkeys(others))
 
 
 def install_runner() -> None:
@@ -1268,7 +1297,7 @@ def check_reach(allowed: Target, grader: pwd.struct_passwd, report: Report) -> b
                 network,
                 "--entrypoint",
                 "python3",
-                EXEC_IMAGE,
+                SELF_TEST_IMAGE,
                 "-c",
                 PROBE,
                 json.dumps([[t.address, t.port] for t in targets]),
@@ -1340,7 +1369,7 @@ def check_slice(grader: pwd.struct_passwd, report: Report) -> None:
 
 def check_limits(report: Report) -> None:
     limited = ("--memory", "64m", "--memory-swap", "64m", "--pids-limit", "32")
-    python = ("--entrypoint", "python3", EXEC_IMAGE, "-c")
+    python = ("--entrypoint", "python3", SELF_TEST_IMAGE, "-c")
     hog = docker_done(
         "run", "--rm", *limited, *python, MEMORY_HOG, check=False, timeout=120
     )
@@ -1376,7 +1405,7 @@ def check_kills(report: Report) -> None:
         f"{CGROUP} kept every option it was remounted with",
         f"lost {','.join(lost)}" if lost else "" if remount else f"no {CGROUP_UNIT}",
     )
-    python = ("--entrypoint", "python3", EXEC_IMAGE, "-c")
+    python = ("--entrypoint", "python3", SELF_TEST_IMAGE, "-c")
     for name, arguments, wanted, what in (
         (
             "unicon-self-test-own",
@@ -1418,7 +1447,7 @@ def check_block_devices(report: Report) -> None:
         "--privileged",
         "--entrypoint",
         "python3",
-        EXEC_IMAGE,
+        SELF_TEST_IMAGE,
         "-c",
         BLOCK_DEVICES,
         timeout=120,
