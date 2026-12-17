@@ -41,7 +41,9 @@ toolkit, nvidia-container-toolkit 1.18 or newer.
 The runner's labels say what the machine has: memory less 1 GB, online
 CPUs, disk under Docker's data root, and its GPUs, the smallest one's
 memory and the newest CUDA its driver runs, measured in a container
-given the GPUs as a job is. The disk label leaves 10 GB for the system
+given the GPUs as a job is; a GPU's memory at most 64 MB short of a whole
+GB counts as that GB, since a card reports a little under its size (4095
+MB for 4 GB). The disk label leaves 10 GB for the system
 and a quarter of the filesystem for the package cache, which is capped
 there. Each container's log is capped at 20 MB.
 

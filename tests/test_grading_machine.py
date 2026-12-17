@@ -84,6 +84,22 @@ def test_a_gpu_machine_says_its_gpus_their_memory_and_cuda(
     ]
 
 
+def test_a_gpu_a_little_short_of_a_whole_gigabyte_counts_as_it(
+    machine: ModuleType,
+) -> None:
+    def most(memory_mb: int) -> str:
+        names: list[str] = machine.label_names(
+            machine.Spec(2048, 1, 1, 2, memory_mb, 3), "ours"
+        )
+        return [name for name in names if name.startswith("gpu-mem-")][-1]
+
+    # A 4 GB card reports 4095 MB, a 24 GB one 24564 MB.
+    assert most(4095) == "gpu-mem-4gb"
+    assert most(24564) == "gpu-mem-24gb"
+    assert most(4096 - machine.GPU_MEMORY_SLACK_MB) == "gpu-mem-4gb"
+    assert most(4095 - machine.GPU_MEMORY_SLACK_MB) == "gpu-mem-3gb"
+
+
 def test_the_gpus_are_read_from_the_measure(machine: ModuleType) -> None:
     measure = '{"gpus": 1, "gpu_memory_mb": 24564, "cuda": 13}\n'
 

@@ -198,6 +198,11 @@ class Family:
     exact: Callable[[Spec], str]
 
 
+GPU_MEMORY_SLACK_MB = 64
+"""A GPU's memory counts as the next whole GB when it is at most this short
+of it: a card reports a little under its size, 4095 MB for a 4 GB card and
+24564 MB for a 24 GB one, and would otherwise be labelled a GB smaller."""
+
 FAMILIES = (
     Family(
         "mem",
@@ -211,7 +216,7 @@ FAMILIES = (
     Family(
         "gpu-mem",
         "gb",
-        lambda spec: spec.gpu_memory_mb // 1024,
+        lambda spec: (spec.gpu_memory_mb + GPU_MEMORY_SLACK_MB) // 1024,
         lambda spec: f"{spec.gpu_memory_mb}mb",
     ),
     Family("cuda", "", lambda spec: spec.cuda, lambda spec: str(spec.cuda)),
